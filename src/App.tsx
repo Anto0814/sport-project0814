@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import {
+  BarChart3,
   CalendarDays,
   Cloud,
   CloudOff,
   Dumbbell,
   FileUp,
   Flame,
-  History,
   Loader2,
   LogOut,
   Moon,
@@ -42,7 +42,7 @@ const BASE_NAV_ITEMS: {
   { id: 'workouts', label: 'Mes séances', shortLabel: 'Séances', icon: Flame },
   { id: 'calendar', label: 'Calendrier', shortLabel: 'Agenda', icon: CalendarDays },
   { id: 'exercises', label: 'Exercices', shortLabel: 'Exos', icon: Dumbbell },
-  { id: 'history', label: 'Historique', shortLabel: 'Suivi', icon: History },
+  { id: 'history', label: 'Suivi & Analyse', shortLabel: 'Suivi', icon: BarChart3 },
   { id: 'settings', label: 'Réglages', shortLabel: 'Réglages', icon: Settings },
 ];
 
@@ -446,6 +446,9 @@ export function App() {
           {view === 'history' && (
             <WorkoutHistory
               history={data.history}
+              exerciseMap={exerciseMap}
+              plannedWorkouts={data.plannedWorkouts}
+              programs={data.programs}
               onOpenImportRun={() => setImportRunOpen(true)}
               onDeleteLog={deleteSessionLog}
             />

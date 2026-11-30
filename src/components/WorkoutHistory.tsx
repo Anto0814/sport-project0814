@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Activity,
+  BarChart3,
   Calendar,
   ChevronDown,
   ChevronUp,
@@ -14,7 +15,13 @@ import {
   Route,
   Trash2,
 } from 'lucide-react';
-import { Discipline, WorkoutSessionLog } from '../types/workout';
+import {
+  Discipline,
+  Exercise,
+  PlannedWorkout,
+  WorkoutProgram,
+  WorkoutSessionLog,
+} from '../types/workout';
 import {
   DISCIPLINE_META,
   formatDateFr,
@@ -22,19 +29,29 @@ import {
   formatPace,
   isOutdoorCardio,
 } from '../utils/format';
+import { AnalyticsDashboard } from './AnalyticsDashboard';
 import { RunStatsCard } from './RunStatsCard';
 
 interface WorkoutHistoryProps {
   history: WorkoutSessionLog[];
+  exerciseMap: Map<string, Exercise>;
+  plannedWorkouts: PlannedWorkout[];
+  programs: WorkoutProgram[];
   onOpenImportRun: () => void;
   onDeleteLog: (id: string) => void;
 }
 
+type HistorySubTab = 'analytics' | 'journal';
+
 export function WorkoutHistory({
   history,
+  exerciseMap,
+  plannedWorkouts,
+  programs,
   onOpenImportRun,
   onDeleteLog,
 }: WorkoutHistoryProps) {
+  const [subTab, setSubTab] = useState<HistorySubTab>('analytics');
   const [disciplineFilter, setDisciplineFilter] = useState<Discipline | 'all'>('all');
   const [expandedId, setExpandedId] = useState<string | null>(history[0]?.id ?? null);
 
@@ -62,23 +79,61 @@ export function WorkoutHistory({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
-            Historique &amp; Statistiques
+            Suivi &amp; Analyse
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Toutes tes séances Street Workout, Running, Rando et tes imports Strava GPX / FIT.
+            Tableaux de bord, progression, records et journal complet Street, Running &amp; Rando.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenImportRun}
-          className="btn-primary px-4 py-2.5 text-sm"
-        >
-          <FileUp className="h-4 w-4" />
-          Importer GPX / FIT (Strava)
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onOpenImportRun}
+            className="btn-secondary px-3.5 py-2.5 text-xs"
+          >
+            <FileUp className="h-3.5 w-3.5 text-emerald-500" />
+            Importer GPX / FIT
+          </button>
+
+          <div className="inline-flex rounded-2xl border border-slate-200/90 bg-white p-1 dark:border-white/[0.08] dark:bg-[#0d121c]">
+            <button
+              type="button"
+              onClick={() => setSubTab('analytics')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-all ${
+                subTab === 'analytics'
+                  ? 'bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+              }`}
+            >
+              <BarChart3 className="h-3.5 w-3.5" />
+              Analyse
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('journal')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-all ${
+                subTab === 'journal'
+                  ? 'bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+              }`}
+            >
+              <History className="h-3.5 w-3.5" />
+              Journal ({history.length})
+            </button>
+          </div>
+        </div>
       </div>
 
+      {subTab === 'analytics' ? (
+        <AnalyticsDashboard
+          history={history}
+          exerciseMap={exerciseMap}
+          plannedWorkouts={plannedWorkouts}
+          programs={programs}
+        />
+      ) : (
+        <>
       {/* Discipline Filter */}
       <div className="flex flex-wrap gap-1 rounded-2xl border border-slate-200/90 bg-white p-1 sm:inline-flex dark:border-white/[0.08] dark:bg-[#0d121c]">
         {(['all', 'street_workout', 'running', 'rando'] as const).map((disc) => (
@@ -278,6 +333,8 @@ export function WorkoutHistory({
             );
           })}
         </div>
+      )}
+        </>
       )}
     </div>
   );
