@@ -10,6 +10,7 @@ import {
   Dumbbell,
   Footprints,
   Minus,
+  Mountain,
   Plus,
   Save,
   Search,
@@ -23,6 +24,7 @@ import {
   Exercise,
   ExerciseCategory,
   ExerciseUnit,
+  RandoCategory,
   RunningCategory,
   WorkoutExercise,
   WorkoutTemplate,
@@ -35,6 +37,8 @@ import {
   formatPace,
   formatSpeed,
   generateId,
+  isOutdoorCardio,
+  RANDO_CATEGORIES,
   RUNNING_CATEGORIES,
   STREET_CATEGORIES,
   WORKOUT_ACCENTS,
@@ -77,9 +81,10 @@ export function WorkoutEditor({
     initialWorkout?.exercises ?? []
   );
 
-  // Running fields
-  const [runType, setRunType] = useState<RunningCategory>(
-    initialWorkout?.runningConfig?.runType ?? 'endurance'
+  // Running / Rando outdoor cardio fields
+  const [runType, setRunType] = useState<RunningCategory | RandoCategory>(
+    initialWorkout?.runningConfig?.runType ??
+      (initialWorkout?.discipline === 'rando' ? 'randonnee' : 'endurance')
   );
   const [targetDistanceKm, setTargetDistanceKm] = useState<string>(
     initialWorkout?.runningConfig?.targetDistanceKm !== undefined
@@ -126,15 +131,14 @@ export function WorkoutEditor({
       description: description.trim() || undefined,
       accent,
       exercises: discipline === 'street_workout' ? items : [],
-      runningConfig:
-        discipline === 'running'
-          ? {
-              runType,
-              targetDistanceKm: parsedRunDist > 0 ? parsedRunDist : undefined,
-              targetDurationSec: parsedRunDurSec > 0 ? parsedRunDurSec : undefined,
-              notes: runNotes.trim() || undefined,
-            }
-          : undefined,
+      runningConfig: isOutdoorCardio(discipline)
+        ? {
+            runType,
+            targetDistanceKm: parsedRunDist > 0 ? parsedRunDist : undefined,
+            targetDurationSec: parsedRunDurSec > 0 ? parsedRunDurSec : undefined,
+            notes: runNotes.trim() || undefined,
+          }
+        : undefined,
       createdAt: initialWorkout?.createdAt ?? new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     }),
@@ -342,8 +346,8 @@ export function WorkoutEditor({
       setErrorMsg('Ajoute au moins un exercice à la séance.');
       return;
     }
-    if (discipline === 'running' && parsedRunDist <= 0 && parsedRunDurSec <= 0) {
-      setErrorMsg('Indique au moins une distance ou une durée pour ta course.');
+    if (isOutdoorCardio(discipline) && parsedRunDist <= 0 && parsedRunDurSec <= 0) {
+      setErrorMsg('Indique au moins une distance ou une durée pour cette sortie.');
       return;
     }
     onSaveWorkout(draftWorkout);
@@ -522,7 +526,7 @@ export function WorkoutEditor({
               {titleOverride ?? (initialWorkout ? 'Modifier la séance' : 'Nouvelle séance')}
             </h1>
             <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {discipline === 'running'
+              {isOutdoorCardio(discipline)
                 ? `${parsedRunDist > 0 ? `${parsedRunDist} km` : 'Distance libre'} · ${parsedRunDurSec > 0 ? formatDuration(parsedRunDurSec) : 'Durée libre'}`
                 : `${items.length} exercice${items.length > 1 ? 's' : ''} · ${totalSets} série${totalSets > 1 ? 's' : ''} · ~${formatDuration(estimatedSec)}`}
             </p>
@@ -567,37 +571,59 @@ export function WorkoutEditor({
                 <label className="mb-1.5 block text-xs font-semibold text-slate-500">
                   Catégorie d&apos;entraînement
                 </label>
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => {
                       setDiscipline('street_workout');
                       setErrorMsg('');
                     }}
-                    className={`inline-flex items-center justify-center gap-2 rounded-xl border py-3 text-sm font-bold transition ${
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-xl border py-3 text-xs font-bold transition sm:text-sm ${
                       discipline === 'street_workout'
                         ? 'border-cyan-400 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
                         : 'border-slate-200 dark:border-white/10'
                     }`}
                   >
-                    <Dumbbell className="h-4 w-4" />
-                    Street Workout
+                    <Dumbbell className="h-4 w-4 shrink-0" />
+                    Street
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       setDiscipline('running');
-                      if (accent === 'cyan') setAccent('emerald');
+                      if (runType === 'randonnee' || runType === 'marche') {
+                        setRunType('endurance');
+                      }
+                      if (accent === 'cyan' || accent === 'amber') setAccent('emerald');
                       setErrorMsg('');
                     }}
-                    className={`inline-flex items-center justify-center gap-2 rounded-xl border py-3 text-sm font-bold transition ${
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-xl border py-3 text-xs font-bold transition sm:text-sm ${
                       discipline === 'running'
                         ? 'border-emerald-400 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                         : 'border-slate-200 dark:border-white/10'
                     }`}
                   >
-                    <Footprints className="h-4 w-4" />
+                    <Footprints className="h-4 w-4 shrink-0" />
                     Running
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDiscipline('rando');
+                      if (runType !== 'randonnee' && runType !== 'marche') {
+                        setRunType('randonnee');
+                      }
+                      if (accent === 'cyan' || accent === 'emerald') setAccent('amber');
+                      setErrorMsg('');
+                    }}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-xl border py-3 text-xs font-bold transition sm:text-sm ${
+                      discipline === 'rando'
+                        ? 'border-amber-400 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                        : 'border-slate-200 dark:border-white/10'
+                    }`}
+                  >
+                    <Mountain className="h-4 w-4 shrink-0" />
+                    Rando
                   </button>
                 </div>
               </div>
@@ -616,7 +642,9 @@ export function WorkoutEditor({
                   placeholder={
                     discipline === 'running'
                       ? 'Ex : Sortie Endurance 10 km, Fractionné 30/30...'
-                      : 'Ex : Push Street, Full Body Parc, Pull Force...'
+                      : discipline === 'rando'
+                        ? 'Ex : Randonnée forêt 12 km, Promenade du soir...'
+                        : 'Ex : Push Street, Full Body Parc, Pull Force...'
                   }
                   className="input-field font-display text-base font-bold"
                 />
@@ -664,11 +692,30 @@ export function WorkoutEditor({
             </div>
           </section>
 
-          {discipline === 'running' ? (
-            <section className="surface-card space-y-4 border-emerald-500/30 p-5 sm:p-6">
-              <div className="flex items-center gap-2 font-display text-base font-bold text-emerald-600 dark:text-emerald-400">
-                <Footprints className="h-4 w-4" />
-                Paramètres de la course à pied
+          {isOutdoorCardio(discipline) ? (
+            <section
+              className={`surface-card space-y-4 p-5 sm:p-6 ${
+                discipline === 'rando' ? 'border-amber-500/30' : 'border-emerald-500/30'
+              }`}
+            >
+              <div
+                className={`flex items-center gap-2 font-display text-base font-bold ${
+                  discipline === 'rando'
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-emerald-600 dark:text-emerald-400'
+                }`}
+              >
+                {discipline === 'rando' ? (
+                  <>
+                    <Mountain className="h-4 w-4" />
+                    Paramètres Rando (Randonnée / Marche)
+                  </>
+                ) : (
+                  <>
+                    <Footprints className="h-4 w-4" />
+                    Paramètres de la course à pied
+                  </>
+                )}
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -678,14 +725,18 @@ export function WorkoutEditor({
                   </label>
                   <select
                     value={runType}
-                    onChange={(e) => setRunType(e.target.value as RunningCategory)}
+                    onChange={(e) =>
+                      setRunType(e.target.value as RunningCategory | RandoCategory)
+                    }
                     className="input-field"
                   >
-                    {RUNNING_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {CATEGORY_META[cat].label}
-                      </option>
-                    ))}
+                    {(discipline === 'rando' ? RANDO_CATEGORIES : RUNNING_CATEGORIES).map(
+                      (cat) => (
+                        <option key={cat} value={cat}>
+                          {CATEGORY_META[cat].label}
+                        </option>
+                      )
+                    )}
                   </select>
                 </div>
 

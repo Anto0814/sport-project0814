@@ -1,4 +1,16 @@
-import { Discipline, Exercise, ExerciseCategory, RunningCategory, StreetWorkoutCategory, WorkoutTemplate } from '../types/workout';
+import {
+  Discipline,
+  Exercise,
+  ExerciseCategory,
+  RandoCategory,
+  RunningCategory,
+  StreetWorkoutCategory,
+  WorkoutTemplate,
+} from '../types/workout';
+
+export function isOutdoorCardio(discipline: Discipline): boolean {
+  return discipline === 'running' || discipline === 'rando';
+}
 
 export function generateId(prefix = 'id'): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -68,13 +80,14 @@ export function estimateWorkoutDurationSec(
   workout: WorkoutTemplate,
   exerciseMap: Map<string, Exercise>
 ): number {
-  if (workout.discipline === 'running') {
+  if (workout.discipline === 'running' || workout.discipline === 'rando') {
     if (workout.runningConfig?.targetDurationSec && workout.runningConfig.targetDurationSec > 0) {
       return workout.runningConfig.targetDurationSec;
     }
     if (workout.runningConfig?.targetDistanceKm && workout.runningConfig.targetDistanceKm > 0) {
-      // Fallback estimate ~5:30 /km
-      return Math.round(workout.runningConfig.targetDistanceKm * 330);
+      // Fallback estimate: ~5:30 /km for running, ~12:00 /km for rando/marche
+      const secPerKm = workout.discipline === 'rando' ? 720 : 330;
+      return Math.round(workout.runningConfig.targetDistanceKm * secPerKm);
     }
     return 1800;
   }
@@ -133,6 +146,8 @@ export const RUNNING_CATEGORIES: RunningCategory[] = [
   'recovery',
 ];
 
+export const RANDO_CATEGORIES: RandoCategory[] = ['randonnee', 'marche'];
+
 export const DISCIPLINE_META: Record<
   Discipline,
   { label: string; shortLabel: string; badgeClass: string }
@@ -146,6 +161,11 @@ export const DISCIPLINE_META: Record<
     label: 'Running',
     shortLabel: 'Running',
     badgeClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+  },
+  rando: {
+    label: 'Rando',
+    shortLabel: 'Rando',
+    badgeClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
   },
 };
 
@@ -207,6 +227,16 @@ export const CATEGORY_META: Record<
     label: 'Récupération',
     badgeClass: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/25',
     discipline: 'running',
+  },
+  randonnee: {
+    label: 'Randonnée',
+    badgeClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/25',
+    discipline: 'rando',
+  },
+  marche: {
+    label: 'Marche',
+    badgeClass: 'bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/25',
+    discipline: 'rando',
   },
 };
 

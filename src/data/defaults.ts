@@ -165,6 +165,26 @@ export const DEFAULT_EXERCISES: Exercise[] = [
     variants: ['Côtes courtes', 'Côtes longues', 'Sortie trail'],
     notes: 'Travail de dénivelé et appuis',
   },
+
+  // Rando archetypes (Randonnée & Marche)
+  {
+    id: 'ex_rando_hike',
+    name: 'Randonnée',
+    discipline: 'rando',
+    unit: 'seconds',
+    category: 'randonnee',
+    variants: ['Sentier / Forêt', 'Montagne / Dénivelé', 'Journée complète', 'Rando rapide'],
+    notes: 'Sortie randonnée en nature avec suivi distance et dénivelé',
+  },
+  {
+    id: 'ex_rando_walk',
+    name: 'Marche',
+    discipline: 'rando',
+    unit: 'seconds',
+    category: 'marche',
+    variants: ['Promenade', 'Marche rapide / Active', 'Marche nordique', 'Balade urbaine'],
+    notes: 'Marche ou promenade quotidienne',
+  },
 ];
 
 /**
@@ -327,7 +347,7 @@ export const DEFAULT_WORKOUTS: WorkoutTemplate[] = [
 ];
 
 export const DEFAULT_APP_DATA: AppData = {
-  version: 2,
+  version: 3,
   settings: {
     theme: 'dark',
     soundEnabled: true,

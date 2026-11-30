@@ -60,6 +60,15 @@ function normalizeData(parsed: Partial<AppData>): AppData {
       discipline: e.discipline ?? 'street_workout',
       variants: e.variants ?? defaultById.get(e.id)?.variants,
     }));
+
+    // Version 3: append new default Rando exercises if absent
+    if ((parsed.version ?? 2) < 3) {
+      const existingIds = new Set(rawExercises.map((e) => e.id));
+      const newRandoDefaults = DEFAULT_EXERCISES.filter(
+        (d) => d.discipline === 'rando' && !existingIds.has(d.id)
+      );
+      rawExercises = [...rawExercises, ...newRandoDefaults];
+    }
   }
 
   const rawWorkouts = Array.isArray(parsed.workouts)
@@ -91,7 +100,7 @@ function normalizeData(parsed: Partial<AppData>): AppData {
     : [];
 
   return {
-    version: 2,
+    version: 3,
     settings: {
       ...DEFAULT_APP_DATA.settings,
       ...(parsed.settings ?? {}),

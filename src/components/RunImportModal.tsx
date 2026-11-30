@@ -1,6 +1,12 @@
 import { useRef, useState } from 'react';
-import { Check, FileUp, Loader2, Upload, X } from 'lucide-react';
-import { WorkoutSessionLog, WorkoutTemplate } from '../types/workout';
+import { createPortal } from 'react-dom';
+import { Check, FileUp, Footprints, Loader2, Mountain, Upload, X } from 'lucide-react';
+import {
+  RandoCategory,
+  RunningCategory,
+  WorkoutSessionLog,
+  WorkoutTemplate,
+} from '../types/workout';
 import { formatDateFr, generateId } from '../utils/format';
 import { ParsedRunResult, parseRunFile } from '../utils/runParser';
 import { RunStatsCard } from './RunStatsCard';
@@ -23,6 +29,8 @@ export function RunImportModal({
   const [errorMsg, setErrorMsg] = useState('');
   const [parsed, setParsed] = useState<ParsedRunResult | null>(null);
   const [customName, setCustomName] = useState('');
+  const [selectedDiscipline, setSelectedDiscipline] = useState<'running' | 'rando'>('running');
+  const [selectedSubType, setSelectedSubType] = useState<RunningCategory | RandoCategory>('endurance');
   const [alsoCreateTemplate, setAlsoCreateTemplate] = useState(false);
 
   const processFile = async (file: File) => {
@@ -32,6 +40,8 @@ export function RunImportModal({
       const result = await parseRunFile(file);
       setParsed(result);
       setCustomName(result.name);
+      setSelectedDiscipline(result.detectedDiscipline);
+      setSelectedSubType(result.detectedSubType);
     } catch (err) {
       setParsed(null);
       setErrorMsg(
@@ -64,7 +74,7 @@ export function RunImportModal({
       id: generateId('log'),
       workoutId: templateId,
       workoutName: finalName,
-      discipline: 'running',
+      discipline: selectedDiscipline,
       startedAt: parsed.startedAtIso,
       finishedAt: parsed.finishedAtIso,
       durationSec: parsed.stats.movingDurationSec,
@@ -80,11 +90,11 @@ export function RunImportModal({
       onSaveAsTemplate({
         id: templateId,
         name: finalName,
-        discipline: 'running',
-        accent: 'emerald',
+        discipline: selectedDiscipline,
+        accent: selectedDiscipline === 'rando' ? 'amber' : 'emerald',
         exercises: [],
         runningConfig: {
-          runType: 'endurance',
+          runType: selectedSubType,
           targetDistanceKm: parsed.stats.distanceKm,
           targetDurationSec: parsed.stats.movingDurationSec,
           notes: `Modèle créé depuis ${parsed.stats.sourceFileName ?? 'Strava'}`,
@@ -97,16 +107,21 @@ export function RunImportModal({
     onClose();
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-4">
+  return createPortal(
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+    >
       <div className="surface-card max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-t-3xl p-5 pb-safe sm:rounded-3xl sm:p-6 animate-view-in">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="font-display text-xl font-bold sm:text-2xl">
-              Importer une course Strava
+              Importer une sortie Strava
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Analyse 100% locale (.GPX / .FIT) : allure moyenne, vitesse, temps au km et temps d&apos;arrêt exacts.
+              Running, randonnée ou marche (.GPX / .FIT) : recalcul exact de la distance, allure, splits et pauses.
             </p>
           </div>
           <button type="button" onClick={onClose} className="btn-secondary p-2">
@@ -171,6 +186,47 @@ export function RunImportModal({
 
         {parsed && (
           <div className="mt-5 space-y-4">
+            {/* Category choice: Running vs Rando */}
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-slate-500">
+                Catégorie de la sortie
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedDiscipline('running');
+                    setSelectedSubType('endurance');
+                  }}
+                  className={`inline-flex items-center justify-center gap-2 rounded-xl border py-2.5 text-xs font-bold transition ${
+                    selectedDiscipline === 'running'
+                      ? 'border-emerald-400 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'border-slate-200 dark:border-white/10'
+                  }`}
+                >
+                  <Footprints className="h-4 w-4" />
+                  Running
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedDiscipline('rando');
+                    setSelectedSubType(
+                      parsed.detectedSubType === 'randonnee' ? 'randonnee' : 'marche'
+                    );
+                  }}
+                  className={`inline-flex items-center justify-center gap-2 rounded-xl border py-2.5 text-xs font-bold transition ${
+                    selectedDiscipline === 'rando'
+                      ? 'border-amber-400 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                      : 'border-slate-200 dark:border-white/10'
+                  }`}
+                >
+                  <Mountain className="h-4 w-4" />
+                  Rando (Randonnée / Marche)
+                </button>
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-slate-500">
@@ -241,6 +297,7 @@ export function RunImportModal({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

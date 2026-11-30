@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Footprints, Pause, Play, RotateCcw, Trophy, X } from 'lucide-react';
+import { Check, Footprints, Mountain, Pause, Play, RotateCcw, Trophy, X } from 'lucide-react';
 import { RunStats, WorkoutSessionLog, WorkoutTemplate } from '../types/workout';
 import { acquireWakeLock } from '../utils/feedback';
 import {
@@ -115,7 +115,7 @@ export function RunningPlayer({
       id: generateId('log'),
       workoutId: workout.id,
       workoutName: workout.name,
-      discipline: 'running',
+      discipline: workout.discipline === 'rando' ? 'rando' : 'running',
       startedAt,
       finishedAt: new Date().toISOString(),
       durationSec: chosenDurationSec,
@@ -129,9 +129,11 @@ export function RunningPlayer({
     onFinishSession(log);
   };
 
+  const isRando = workout.discipline === 'rando';
   const targetDist = workout.runningConfig?.targetDistanceKm;
   const targetDur = workout.runningConfig?.targetDurationSec;
-  const runType = workout.runningConfig?.runType ?? 'endurance';
+  const runType =
+    workout.runningConfig?.runType ?? (isRando ? 'randonnee' : 'endurance');
   const catMeta = CATEGORY_META[runType];
 
   const previewDist = Math.max(0, Number(distanceKm) || 0);
@@ -156,7 +158,7 @@ export function RunningPlayer({
               <Trophy className="h-9 w-9" />
             </div>
             <h1 className="font-display mt-5 text-3xl font-bold">
-              Course enregistrée !
+              {isRando ? 'Sortie enregistrée !' : 'Course enregistrée !'}
             </h1>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
               {finishedLog.workoutName} ajoutée à ton historique et à ton calendrier.
@@ -194,8 +196,12 @@ export function RunningPlayer({
         <span
           className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${catMeta.badgeClass}`}
         >
-          <Footprints className="h-3.5 w-3.5" />
-          Running · {catMeta.label}
+          {isRando ? (
+            <Mountain className="h-3.5 w-3.5" />
+          ) : (
+            <Footprints className="h-3.5 w-3.5" />
+          )}
+          {isRando ? 'Rando' : 'Running'} · {catMeta.label}
         </span>
       </header>
 
@@ -310,7 +316,7 @@ export function RunningPlayer({
           className="btn-primary mt-6 w-full py-4 text-base"
         >
           <Check className="h-5 w-5 stroke-[3]" />
-          Enregistrer la course
+          {isRando ? 'Enregistrer la sortie' : 'Enregistrer la course'}
         </button>
       </main>
 

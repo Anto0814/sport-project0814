@@ -1,8 +1,15 @@
-import type { RunRoutePoint, RunSplit, RunStats } from '../types/workout';
+import type {
+  RandoCategory,
+  RunRoutePoint,
+  RunSplit,
+  RunStats,
+  RunningCategory,
+} from '../types/workout';
 
 const SEMICIRCLE_TO_DEG = 180 / 2147483648;
 const EARTH_RADIUS_M = 6371000;
-const STOPPED_SPEED_MS = 0.65; // < ~2.34 km/h considered stopped
+const STOPPED_SPEED_RUNNING_MS = 0.65; // < ~2.34 km/h
+const STOPPED_SPEED_RANDO_MS = 0.42; // < ~1.5 km/h (preserves slow uphill hiking)
 const MAX_PLAUSIBLE_RUN_SPEED_MS = 14; // > ~50 km/h treated as GPS spike
 const ELEVATION_HYSTERESIS_M = 3;
 
@@ -16,9 +23,28 @@ interface RawPoint {
 
 export interface ParsedRunResult {
   name: string;
+  detectedDiscipline: 'running' | 'rando';
+  detectedSubType: RunningCategory | RandoCategory;
   startedAtIso: string;
   finishedAtIso: string;
   stats: RunStats;
+}
+
+function detectDisciplineHint(
+  rawType?: string,
+  name?: string
+): { discipline: 'running' | 'rando' | null; subType?: RunningCategory | RandoCategory } {
+  const haystack = `${rawType ?? ''} ${name ?? ''}`.toLowerCase();
+  if (/(hike|hiking|rando|randonnée|randonnee|montagne|sentier)/.test(haystack)) {
+    return { discipline: 'rando', subType: 'randonnee' };
+  }
+  if (/(walk|walking|marche|promenade|balade|stroll)/.test(haystack)) {
+    return { discipline: 'rando', subType: 'marche' };
+  }
+  if (/(run|running|course|footing|jog|marathon|fractionn|trail)/.test(haystack)) {
+    return { discipline: 'running', subType: 'endurance' };
+  }
+  return { discipline: null };
 }
 
 function toRad(deg: number): number {
@@ -50,8 +76,12 @@ function stripExtension(fileName: string): string {
 function computeStatsFromPoints(
   points: RawPoint[],
   format: 'gpx' | 'fit',
-  fileName: string
+  fileName: string,
+  isRandoHint = false
 ): RunStats {
+  const stoppedThreshold = isRandoHint
+    ? STOPPED_SPEED_RANDO_MS
+    : STOPPED_SPEED_RUNNING_MS;
   const sorted = [...points].sort((a, b) => a.timeMs - b.timeMs);
 
   const firstTime = sorted[0].timeMs;
@@ -130,7 +160,8 @@ function computeStatsFromPoints(
     }
 
     const isStopped =
-      speedMs < STOPPED_SPEED_MS || (dtSec > 20 && speedMs < 1.1);
+      speedMs < stoppedThreshold ||
+      (dtSec > 25 && speedMs < (isRandoHint ? 0.6 : 1.1));
 
     if (isStopped) {
       stoppedDurationSec += dtSec;
@@ -287,7 +318,10 @@ function parseGpxText(xmlText: string, fileName: string): ParsedRunResult {
     doc.querySelector('trk > name')?.textContent?.trim() ||
     doc.querySelector('metadata > name')?.textContent?.trim() ||
     stripExtension(fileName) ||
-    'Course Strava (GPX)';
+    'Sortie Strava (GPX)';
+
+  const trkType = doc.querySelector('trk > type')?.textContent?.trim() || '';
+  const hint = detectDisciplineHint(trkType, `${trkName} ${fileName}`);
 
   let ptNodes = Array.from(doc.querySelectorAll('trkpt'));
   if (ptNodes.length === 0) {
@@ -327,9 +361,21 @@ function parseGpxText(xmlText: string, fileName: string): ParsedRunResult {
     );
   }
 
-  const stats = computeStatsFromPoints(points, 'gpx', fileName);
+  const stats = computeStatsFromPoints(
+    points,
+    'gpx',
+    fileName,
+    hint.discipline === 'rando'
+  );
+  const detectedDiscipline: 'running' | 'rando' =
+    hint.discipline ?? (stats.avgMovingSpeedKmh > 0 && stats.avgMovingSpeedKmh < 6.8 ? 'rando' : 'running');
+  const detectedSubType: RunningCategory | RandoCategory =
+    hint.subType ?? (detectedDiscipline === 'rando' ? 'marche' : 'endurance');
+
   return {
     name: trkName,
+    detectedDiscipline,
+    detectedSubType,
     startedAtIso: new Date(points[0].timeMs).toISOString(),
     finishedAtIso: new Date(points[points.length - 1].timeMs).toISOString(),
     stats,
@@ -375,11 +421,27 @@ async function parseFitBuffer(buffer: ArrayBuffer, fileName: string): Promise<Pa
     }
   }
 
+  const session = messages.sessionMesgs?.[0];
+  const fitSportRaw = [session?.sport, session?.subSport].filter(Boolean).join(' ');
+  const fitHint = detectDisciplineHint(fitSportRaw, fileName);
+
   if (points.length >= 2) {
-    const stats = computeStatsFromPoints(points, 'fit', fileName);
-    const sportName = stripExtension(fileName) || 'Course Strava (FIT)';
+    const stats = computeStatsFromPoints(
+      points,
+      'fit',
+      fileName,
+      fitHint.discipline === 'rando'
+    );
+    const detectedDiscipline: 'running' | 'rando' =
+      fitHint.discipline ??
+      (stats.avgMovingSpeedKmh > 0 && stats.avgMovingSpeedKmh < 6.8 ? 'rando' : 'running');
+    const detectedSubType: RunningCategory | RandoCategory =
+      fitHint.subType ?? (detectedDiscipline === 'rando' ? 'marche' : 'endurance');
+    const sportName = stripExtension(fileName) || 'Sortie Strava (FIT)';
     return {
       name: sportName,
+      detectedDiscipline,
+      detectedSubType,
       startedAtIso: new Date(points[0].timeMs).toISOString(),
       finishedAtIso: new Date(points[points.length - 1].timeMs).toISOString(),
       stats,
@@ -387,7 +449,6 @@ async function parseFitBuffer(buffer: ArrayBuffer, fileName: string): Promise<Pa
   }
 
   // Fallback for indoor/treadmill FIT files without GPS coords
-  const session = messages.sessionMesgs?.[0];
   if (session && session.totalDistance && session.totalTimerTime) {
     const distanceKm = Number((session.totalDistance / 1000).toFixed(2));
     const movingDurationSec = Math.max(1, Math.round(session.totalTimerTime));
@@ -411,8 +472,13 @@ async function parseFitBuffer(buffer: ArrayBuffer, fileName: string): Promise<Pa
         : new Date();
     const endTime = new Date(startTime.getTime() + elapsedDurationSec * 1000);
 
+    const fallbackDisc: 'running' | 'rando' =
+      fitHint.discipline ?? (avgMovingSpeedKmh > 0 && avgMovingSpeedKmh < 6.8 ? 'rando' : 'running');
+
     return {
-      name: stripExtension(fileName) || 'Course (FIT)',
+      name: stripExtension(fileName) || 'Sortie (FIT)',
+      detectedDiscipline: fallbackDisc,
+      detectedSubType: fitHint.subType ?? (fallbackDisc === 'rando' ? 'marche' : 'endurance'),
       startedAtIso: startTime.toISOString(),
       finishedAtIso: endTime.toISOString(),
       stats: {

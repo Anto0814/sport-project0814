@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   Dumbbell,
   Footprints,
+  Mountain,
   Pencil,
   Plus,
   Search,
@@ -19,6 +20,7 @@ import {
   CATEGORY_META,
   DISCIPLINE_META,
   generateId,
+  RANDO_CATEGORIES,
   RUNNING_CATEGORIES,
   STREET_CATEGORIES,
 } from '../utils/format';
@@ -56,22 +58,39 @@ export function ExerciseLibrary({
   );
 
   const availableFormCategories =
-    discipline === 'running' ? RUNNING_CATEGORIES : STREET_CATEGORIES;
+    discipline === 'running'
+      ? RUNNING_CATEGORIES
+      : discipline === 'rando'
+        ? RANDO_CATEGORIES
+        : STREET_CATEGORIES;
 
   const availableFilterCategories: ExerciseCategory[] =
     libraryFilter === 'running'
       ? RUNNING_CATEGORIES
-      : libraryFilter === 'street_workout'
-        ? STREET_CATEGORIES
-        : [...STREET_CATEGORIES, ...RUNNING_CATEGORIES];
+      : libraryFilter === 'rando'
+        ? RANDO_CATEGORIES
+        : libraryFilter === 'street_workout'
+          ? STREET_CATEGORIES
+          : [...STREET_CATEGORIES, ...RUNNING_CATEGORIES, ...RANDO_CATEGORIES];
 
   const openNewForm = () => {
-    const initialDisc = libraryFilter === 'running' ? 'running' : 'street_workout';
+    const initialDisc: Discipline =
+      libraryFilter === 'running'
+        ? 'running'
+        : libraryFilter === 'rando'
+          ? 'rando'
+          : 'street_workout';
     setEditing(null);
     setDiscipline(initialDisc);
     setName('');
-    setUnit(initialDisc === 'running' ? 'seconds' : 'reps');
-    setCategory(initialDisc === 'running' ? 'endurance' : 'push');
+    setUnit(initialDisc === 'street_workout' ? 'reps' : 'seconds');
+    setCategory(
+      initialDisc === 'running'
+        ? 'endurance'
+        : initialDisc === 'rando'
+          ? 'randonnee'
+          : 'push'
+    );
     setVariantsText('');
     setNotes('');
     setIsFormOpen(true);
@@ -92,6 +111,9 @@ export function ExerciseLibrary({
     setDiscipline(next);
     if (next === 'running') {
       setCategory('endurance');
+      setUnit('seconds');
+    } else if (next === 'rando') {
+      setCategory('randonnee');
       setUnit('seconds');
     } else {
       setCategory('push');
@@ -126,7 +148,9 @@ export function ExerciseLibrary({
     return exercises.filter((ex) => {
       if (libraryFilter === 'custom' && !ex.isCustom) return false;
       if (
-        (libraryFilter === 'street_workout' || libraryFilter === 'running') &&
+        (libraryFilter === 'street_workout' ||
+          libraryFilter === 'running' ||
+          libraryFilter === 'rando') &&
         ex.discipline !== libraryFilter
       ) {
         return false;
@@ -152,7 +176,7 @@ export function ExerciseLibrary({
             Bibliothèque d&apos;exercices
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Exercices de base avec variantes (Street Workout, Running) et tes créations personnelles.
+            Exercices de base avec variantes (Street Workout, Running, Rando) et tes créations personnelles.
           </p>
         </div>
 
@@ -173,6 +197,7 @@ export function ExerciseLibrary({
             { id: 'all', label: `Tous (${exercises.length})` },
             { id: 'street_workout', label: 'Street Workout' },
             { id: 'running', label: 'Running' },
+            { id: 'rando', label: 'Rando' },
             { id: 'custom', label: `Mes exercices (${customCount})` },
           ] as { id: LibraryFilter; label: string }[]
         ).map((tab) => (
@@ -191,6 +216,7 @@ export function ExerciseLibrary({
           >
             {tab.id === 'street_workout' && <Dumbbell className="h-3.5 w-3.5" />}
             {tab.id === 'running' && <Footprints className="h-3.5 w-3.5" />}
+            {tab.id === 'rando' && <Mountain className="h-3.5 w-3.5" />}
             {tab.id === 'custom' && <Sparkles className="h-3.5 w-3.5" />}
             {tab.label}
           </button>
@@ -220,30 +246,42 @@ export function ExerciseLibrary({
               <label className="mb-1.5 block text-xs font-semibold text-slate-500">
                 Catégorie principale
               </label>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => handleDisciplineChange('street_workout')}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-sm font-bold transition ${
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs font-bold transition sm:text-sm ${
                     discipline === 'street_workout'
                       ? 'border-cyan-400 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
                       : 'border-slate-200 dark:border-white/10'
                   }`}
                 >
-                  <Dumbbell className="h-4 w-4" />
-                  Street Workout
+                  <Dumbbell className="h-4 w-4 shrink-0" />
+                  Street
                 </button>
                 <button
                   type="button"
                   onClick={() => handleDisciplineChange('running')}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-sm font-bold transition ${
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs font-bold transition sm:text-sm ${
                     discipline === 'running'
                       ? 'border-emerald-400 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                       : 'border-slate-200 dark:border-white/10'
                   }`}
                 >
-                  <Footprints className="h-4 w-4" />
+                  <Footprints className="h-4 w-4 shrink-0" />
                   Running
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDisciplineChange('rando')}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs font-bold transition sm:text-sm ${
+                    discipline === 'rando'
+                      ? 'border-amber-400 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                      : 'border-slate-200 dark:border-white/10'
+                  }`}
+                >
+                  <Mountain className="h-4 w-4 shrink-0" />
+                  Rando
                 </button>
               </div>
             </div>
@@ -458,7 +496,9 @@ export function ExerciseLibrary({
                   <p className="mt-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
                     {ex.discipline === 'running'
                       ? 'Course à pied (durée & distance)'
-                      : `Mesure : ${ex.unit === 'seconds' ? 'Temps de maintien (sec)' : 'Répétitions'}`}
+                      : ex.discipline === 'rando'
+                        ? 'Randonnée / Marche (durée, distance & dénivelé)'
+                        : `Mesure : ${ex.unit === 'seconds' ? 'Temps de maintien (sec)' : 'Répétitions'}`}
                   </p>
 
                   {ex.variants && ex.variants.length > 0 && (

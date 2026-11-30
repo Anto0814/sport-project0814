@@ -1,10 +1,11 @@
-export type Discipline = 'street_workout' | 'running';
+export type Discipline = 'street_workout' | 'running' | 'rando';
 
 export type ExerciseUnit = 'reps' | 'seconds';
 
 export type StreetWorkoutCategory = 'push' | 'pull' | 'core' | 'legs' | 'skill' | 'full';
 export type RunningCategory = 'endurance' | 'intervals' | 'tempo' | 'trail' | 'recovery';
-export type ExerciseCategory = StreetWorkoutCategory | RunningCategory;
+export type RandoCategory = 'randonnee' | 'marche';
+export type ExerciseCategory = StreetWorkoutCategory | RunningCategory | RandoCategory;
 
 export interface Exercise {
   id: string;
@@ -34,7 +35,7 @@ export interface WorkoutExercise {
 }
 
 export interface RunningConfig {
-  runType: RunningCategory;
+  runType: RunningCategory | RandoCategory;
   targetDistanceKm?: number;
   targetDurationSec?: number;
   notes?: string;

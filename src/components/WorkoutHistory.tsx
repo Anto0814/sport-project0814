@@ -10,6 +10,7 @@ import {
   Footprints,
   History,
   Layers,
+  Mountain,
   Route,
   Trash2,
 } from 'lucide-react';
@@ -19,6 +20,7 @@ import {
   formatDateFr,
   formatDuration,
   formatPace,
+  isOutdoorCardio,
 } from '../utils/format';
 import { RunStatsCard } from './RunStatsCard';
 
@@ -63,7 +65,7 @@ export function WorkoutHistory({
             Historique &amp; Statistiques
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Toutes tes séances Street Workout, tes sorties Running et tes imports Strava GPX / FIT.
+            Toutes tes séances Street Workout, Running, Rando et tes imports Strava GPX / FIT.
           </p>
         </div>
 
@@ -78,8 +80,8 @@ export function WorkoutHistory({
       </div>
 
       {/* Discipline Filter */}
-      <div className="inline-flex rounded-2xl border border-slate-200/90 bg-white p-1 dark:border-white/[0.08] dark:bg-[#0d121c]">
-        {(['all', 'street_workout', 'running'] as const).map((disc) => (
+      <div className="flex flex-wrap gap-1 rounded-2xl border border-slate-200/90 bg-white p-1 sm:inline-flex dark:border-white/[0.08] dark:bg-[#0d121c]">
+        {(['all', 'street_workout', 'running', 'rando'] as const).map((disc) => (
           <button
             key={disc}
             type="button"
@@ -92,6 +94,7 @@ export function WorkoutHistory({
           >
             {disc === 'street_workout' && <Dumbbell className="h-3.5 w-3.5" />}
             {disc === 'running' && <Footprints className="h-3.5 w-3.5" />}
+            {disc === 'rando' && <Mountain className="h-3.5 w-3.5" />}
             {disc === 'all'
               ? `Toutes (${history.length})`
               : DISCIPLINE_META[disc].label}
@@ -111,7 +114,7 @@ export function WorkoutHistory({
         </div>
         <div className="surface-card p-4">
           <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            Distance Running
+            Distance (Run &amp; Rando)
           </div>
           <div className="font-display mt-1 text-3xl font-bold tabular-nums text-emerald-500">
             {stats.totalRunKm.toFixed(1)}{' '}
@@ -152,8 +155,14 @@ export function WorkoutHistory({
         <div className="space-y-3">
           {filtered.map((log) => {
             const isOpen = expandedId === log.id;
-            const isRunning = log.discipline === 'running' || Boolean(log.runStats);
-            const discMeta = DISCIPLINE_META[isRunning ? 'running' : 'street_workout'];
+            const resolvedDiscipline: Discipline =
+              log.discipline === 'rando'
+                ? 'rando'
+                : log.discipline === 'running' || Boolean(log.runStats)
+                  ? 'running'
+                  : 'street_workout';
+            const isOutdoor = isOutdoorCardio(resolvedDiscipline);
+            const discMeta = DISCIPLINE_META[resolvedDiscipline];
 
             return (
               <div key={log.id} className="surface-card overflow-hidden">
@@ -171,7 +180,9 @@ export function WorkoutHistory({
                         <span
                           className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${discMeta.badgeClass}`}
                         >
-                          {isRunning ? (
+                          {resolvedDiscipline === 'rando' ? (
+                            <Mountain className="h-3 w-3" />
+                          ) : resolvedDiscipline === 'running' ? (
                             <Footprints className="h-3 w-3" />
                           ) : (
                             <Dumbbell className="h-3 w-3" />
@@ -195,7 +206,7 @@ export function WorkoutHistory({
                           <Clock className="h-3.5 w-3.5 text-cyan-500" />
                           {formatDuration(log.durationSec)}
                         </span>
-                        {isRunning && log.runStats ? (
+                        {isOutdoor && log.runStats ? (
                           <>
                             <span className="inline-flex items-center gap-1 font-bold text-emerald-600 dark:text-emerald-400">
                               <Route className="h-3.5 w-3.5" />
@@ -233,7 +244,7 @@ export function WorkoutHistory({
 
                 {isOpen && (
                   <div className="space-y-2 border-t border-slate-100 bg-slate-50/60 p-4 sm:p-5 dark:border-white/[0.06] dark:bg-white/[0.015]">
-                    {isRunning && log.runStats ? (
+                    {isOutdoor && log.runStats ? (
                       <RunStatsCard stats={log.runStats} />
                     ) : (
                       log.exercises.map((ex, idx) => {

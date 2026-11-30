@@ -33,10 +33,13 @@ import {
   WEEKDAY_NAMES_SHORT,
 } from '../utils/calendar';
 import {
+  CATEGORY_META,
+  DISCIPLINE_META,
   estimateWorkoutDurationSec,
   formatDuration,
   formatPace,
   generateId,
+  isOutdoorCardio,
   WORKOUT_ACCENTS,
 } from '../utils/format';
 import { ProgramEditor } from './ProgramEditor';
@@ -673,9 +676,12 @@ export function CalendarView({
                         </h4>
 
                         <div className="mt-1.5 flex items-center gap-2.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-                          {item.workout.discipline === 'running' ? (
+                          {isOutdoorCardio(item.workout.discipline) ? (
                             <span>
-                              Running
+                              {DISCIPLINE_META[item.workout.discipline].shortLabel}
+                              {item.workout.runningConfig?.runType
+                                ? ` · ${CATEGORY_META[item.workout.runningConfig.runType].label}`
+                                : ''}
                               {item.workout.runningConfig?.targetDistanceKm
                                 ? ` · ${item.workout.runningConfig.targetDistanceKm} km`
                                 : ''}
@@ -696,7 +702,7 @@ export function CalendarView({
                           <button
                             type="button"
                             disabled={
-                              item.workout.discipline !== 'running' &&
+                              !isOutdoorCardio(item.workout.discipline) &&
                               item.workout.exercises.length === 0
                             }
                             onClick={() => onStartWorkout(item.workout)}
@@ -747,8 +753,8 @@ export function CalendarView({
                   {workouts.map((w) => (
                     <option key={w.id} value={w.id}>
                       {w.name} (
-                      {w.discipline === 'running'
-                        ? `${w.runningConfig?.targetDistanceKm ?? '?'} km · Running`
+                      {isOutdoorCardio(w.discipline)
+                        ? `${w.runningConfig?.targetDistanceKm ?? '?'} km · ${DISCIPLINE_META[w.discipline].shortLabel}`
                         : `${w.exercises.length} exos`}
                       )
                     </option>

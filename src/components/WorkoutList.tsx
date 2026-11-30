@@ -8,6 +8,7 @@ import {
   Flame,
   Footprints,
   Layers,
+  Mountain,
   Pencil,
   Play,
   Plus,
@@ -29,6 +30,7 @@ import {
   formatDuration,
   formatExerciseTitle,
   formatPace,
+  isOutdoorCardio,
   summarizeSets,
   WORKOUT_ACCENTS,
 } from '../utils/format';
@@ -102,7 +104,7 @@ export function WorkoutList({
               Prêt pour ta séance ?
             </h1>
             <p className="max-w-xl text-sm text-slate-600 dark:text-slate-400">
-              Street Workout &amp; Running — prépare tes programmes, déclenche tes chronos live ou importe tes sorties Strava.
+              Street Workout, Running &amp; Rando — prépare tes programmes, déclenche tes chronos live ou importe tes sorties Strava.
             </p>
           </div>
 
@@ -129,7 +131,7 @@ export function WorkoutList({
                 {quickStats.totalRunKm.toFixed(1)}
               </div>
               <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                Km courus
+                Km parcourus
               </div>
             </div>
           </div>
@@ -157,8 +159,8 @@ export function WorkoutList({
 
       {/* Filter bar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="inline-flex self-start rounded-2xl border border-slate-200/90 bg-white p-1 shadow-xs dark:border-white/[0.08] dark:bg-[#0d121c]">
-          {(['all', 'street_workout', 'running'] as const).map((disc) => (
+        <div className="flex flex-wrap gap-1 self-start rounded-2xl border border-slate-200/90 bg-white p-1 shadow-xs sm:inline-flex dark:border-white/[0.08] dark:bg-[#0d121c]">
+          {(['all', 'street_workout', 'running', 'rando'] as const).map((disc) => (
             <button
               key={disc}
               type="button"
@@ -172,6 +174,7 @@ export function WorkoutList({
               {disc === 'all' && <Flame className="h-3.5 w-3.5" />}
               {disc === 'street_workout' && <Dumbbell className="h-3.5 w-3.5" />}
               {disc === 'running' && <Footprints className="h-3.5 w-3.5" />}
+              {disc === 'rando' && <Mountain className="h-3.5 w-3.5" />}
               {disc === 'all'
                 ? `Toutes (${workouts.length})`
                 : DISCIPLINE_META[disc].label}
@@ -221,9 +224,12 @@ export function WorkoutList({
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {filteredWorkouts.map((workout) => {
-            const isRunning = workout.discipline === 'running';
+            const isOutdoor = isOutdoorCardio(workout.discipline);
+            const isRando = workout.discipline === 'rando';
             const accent =
-              WORKOUT_ACCENTS[workout.accent ?? (isRunning ? 'emerald' : 'cyan')];
+              WORKOUT_ACCENTS[
+                workout.accent ?? (isRando ? 'amber' : isOutdoor ? 'emerald' : 'cyan')
+              ];
             const discMeta = DISCIPLINE_META[workout.discipline];
             const totalSets = workout.exercises.reduce(
               (acc, item) => acc + item.sets.length,
@@ -234,8 +240,9 @@ export function WorkoutList({
 
             const runDist = workout.runningConfig?.targetDistanceKm;
             const runDur = workout.runningConfig?.targetDurationSec;
-            const runType = workout.runningConfig?.runType ?? 'endurance';
-            const canLaunch = isRunning || workout.exercises.length > 0;
+            const runType =
+              workout.runningConfig?.runType ?? (isRando ? 'randonnee' : 'endurance');
+            const canLaunch = isOutdoor || workout.exercises.length > 0;
 
             return (
               <article
@@ -256,7 +263,9 @@ export function WorkoutList({
                     <span
                       className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${discMeta.badgeClass}`}
                     >
-                      {isRunning ? (
+                      {isRando ? (
+                        <Mountain className="h-3 w-3" />
+                      ) : isOutdoor ? (
                         <Footprints className="h-3 w-3" />
                       ) : (
                         <Dumbbell className="h-3 w-3" />
@@ -271,7 +280,7 @@ export function WorkoutList({
                     </p>
                   )}
 
-                  {isRunning ? (
+                  {isOutdoor ? (
                     <div className="mt-4 space-y-3">
                       <div className="grid grid-cols-3 gap-2">
                         <div className="surface-inset px-2.5 py-2 text-center">

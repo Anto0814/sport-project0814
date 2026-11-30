@@ -119,19 +119,26 @@ export function cloneWorkoutForSlot(template: WorkoutTemplate): WorkoutTemplate 
 
 export function createEmptyWorkout(
   name = 'Séance personnalisée',
-  discipline: 'street_workout' | 'running' = 'street_workout'
+  discipline: 'street_workout' | 'running' | 'rando' = 'street_workout'
 ): WorkoutTemplate {
   const now = new Date().toISOString();
   return {
     id: generateId('wk'),
     name,
     discipline,
-    accent: discipline === 'running' ? 'emerald' : 'cyan',
+    accent:
+      discipline === 'running'
+        ? 'emerald'
+        : discipline === 'rando'
+          ? 'amber'
+          : 'cyan',
     exercises: [],
     runningConfig:
       discipline === 'running'
         ? { runType: 'endurance', targetDistanceKm: 5, targetDurationSec: 30 * 60 }
-        : undefined,
+        : discipline === 'rando'
+          ? { runType: 'randonnee', targetDistanceKm: 8, targetDurationSec: 120 * 60 }
+          : undefined,
     createdAt: now,
     updatedAt: now,
   };

@@ -21,10 +21,10 @@ export default defineConfig({
       ],
       manifest: {
         id: './',
-        name: 'StreetFlow — Street Workout & Running',
+        name: 'StreetFlow — Street Workout, Running & Rando',
         short_name: 'StreetFlow',
         description:
-          'Planifie et suis tes séances de Street Workout & Running sur PC et mobile, même hors-ligne.',
+          'Planifie et suis tes séances de Street Workout, Running & Rando sur PC et mobile, même hors-ligne.',
         theme_color: '#070a0f',
         background_color: '#070a0f',
         display: 'standalone',

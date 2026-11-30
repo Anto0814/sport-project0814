@@ -31,6 +31,7 @@ import { useAppStore } from './hooks/useAppStore';
 import { useAuth } from './hooks/useAuth';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import { AppView, WorkoutTemplate } from './types/workout';
+import { isOutdoorCardio } from './utils/format';
 
 const BASE_NAV_ITEMS: {
   id: Exclude<AppView, 'editor' | 'admin'>;
@@ -120,11 +121,11 @@ export function App() {
 
   const activeProgramsCount = data.programs.filter((p) => p.isActive).length;
 
-  // Full-screen distraction-free workout player (Street Workout or Running)
+  // Full-screen distraction-free workout player (Street Workout, Running or Rando)
   if (activeWorkout) {
     return (
       <div className="min-h-screen px-4 pb-4 pt-safe">
-        {activeWorkout.discipline === 'running' ? (
+        {isOutdoorCardio(activeWorkout.discipline) ? (
           <RunningPlayer
             workout={activeWorkout}
             onFinishSession={addSessionLog}

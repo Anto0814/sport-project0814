@@ -24,9 +24,12 @@ import {
   WEEKDAY_NAMES_FULL,
 } from '../utils/calendar';
 import {
+  CATEGORY_META,
+  DISCIPLINE_META,
   estimateWorkoutDurationSec,
   formatDuration,
   generateId,
+  isOutdoorCardio,
   WORKOUT_ACCENTS,
 } from '../utils/format';
 import { ToggleSwitch } from './ToggleSwitch';
@@ -503,8 +506,8 @@ export function ProgramEditor({
                     {workouts.map((w) => (
                       <option key={w.id} value={w.id}>
                         {w.name} (
-                        {w.discipline === 'running'
-                          ? `${w.runningConfig?.targetDistanceKm ?? '?'} km · Running`
+                        {isOutdoorCardio(w.discipline)
+                          ? `${w.runningConfig?.targetDistanceKm ?? '?'} km · ${DISCIPLINE_META[w.discipline].shortLabel}`
                           : `${w.exercises.length} exos`}
                         )
                       </option>
@@ -527,9 +530,13 @@ export function ProgramEditor({
 
                 {workout && (
                   <div className="mt-2.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-                    {workout.discipline === 'running' ? (
+                    {isOutdoorCardio(workout.discipline) ? (
                       <>
-                        Running ·{' '}
+                        {DISCIPLINE_META[workout.discipline].shortLabel}
+                        {workout.runningConfig?.runType
+                          ? ` · ${CATEGORY_META[workout.runningConfig.runType].label}`
+                          : ''}{' '}
+                        ·{' '}
                         {workout.runningConfig?.targetDistanceKm
                           ? `${workout.runningConfig.targetDistanceKm} km · `
                           : ''}
