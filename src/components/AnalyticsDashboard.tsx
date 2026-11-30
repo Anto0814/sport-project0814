@@ -25,6 +25,7 @@ import {
   PlannedWorkout,
   WorkoutProgram,
   WorkoutSessionLog,
+  WorkoutTemplate,
 } from '../types/workout';
 import {
   AnalyticsDisciplineFilter,
@@ -52,11 +53,13 @@ import { SessionAnalyzer } from './analytics/SessionAnalyzer';
 
 interface AnalyticsDashboardProps {
   history: WorkoutSessionLog[];
+  workouts: WorkoutTemplate[];
   exerciseMap: Map<string, Exercise>;
   plannedWorkouts: PlannedWorkout[];
   programs: WorkoutProgram[];
   focusedSessionId?: string | null;
   focusRequestTick?: number;
+  onSaveWorkout: (workout: WorkoutTemplate) => void;
 }
 
 const PERIOD_OPTIONS: { id: AnalyticsPeriod; label: string }[] = [
@@ -93,11 +96,13 @@ function DeltaBadge({ deltaPct }: { deltaPct: number | null }) {
 
 export function AnalyticsDashboard({
   history,
+  workouts,
   exerciseMap,
   plannedWorkouts,
   programs,
   focusedSessionId = null,
   focusRequestTick = 0,
+  onSaveWorkout,
 }: AnalyticsDashboardProps) {
   const [period, setPeriod] = useState<AnalyticsPeriod>('30d');
   const [discipline, setDiscipline] = useState<AnalyticsDisciplineFilter>('all');
@@ -1239,9 +1244,11 @@ export function AnalyticsDashboard({
       {/* ============================================================ */}
       <SessionAnalyzer
         history={history}
+        workouts={workouts}
         exerciseMap={exerciseMap}
         selectedSessionId={selectedSessionId}
         onSelectSession={setSelectedSessionId}
+        onSaveWorkout={onSaveWorkout}
       />
     </div>
   );

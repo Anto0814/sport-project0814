@@ -446,11 +446,13 @@ export function App() {
           {view === 'history' && (
             <WorkoutHistory
               history={data.history}
+              workouts={data.workouts}
               exerciseMap={exerciseMap}
               plannedWorkouts={data.plannedWorkouts}
               programs={data.programs}
               onOpenImportRun={() => setImportRunOpen(true)}
               onDeleteLog={deleteSessionLog}
+              onSaveWorkout={saveWorkout}
             />
           )}
 

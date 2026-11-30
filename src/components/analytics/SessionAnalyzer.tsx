@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Activity,
+  Check,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -9,19 +10,29 @@ import {
   Gauge,
   Heart,
   Layers,
+  Minus,
   Mountain,
   PauseCircle,
+  Plus,
   Route,
   SearchCheck,
+  SlidersHorizontal,
+  Sparkles,
   Target,
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
-import { Exercise, WorkoutSessionLog } from '../../types/workout';
+import {
+  Exercise,
+  WorkoutExercise,
+  WorkoutSessionLog,
+  WorkoutTemplate,
+} from '../../types/workout';
 import {
   analyzeSingleSession,
   FatigueLevel,
   formatShortDayMonth,
+  RecommendationAction,
   resolveLogDiscipline,
   StreetExerciseSessionAnalysis,
 } from '../../utils/analytics';
@@ -31,16 +42,21 @@ import {
   DISCIPLINE_META,
   formatDateFr,
   formatDuration,
+  formatExerciseTitle,
   formatPace,
   formatSpeed,
+  generateId,
+  summarizeSets,
 } from '../../utils/format';
 import { LineChartPoint, LineTrendChart } from './Charts';
 
 interface SessionAnalyzerProps {
   history: WorkoutSessionLog[];
+  workouts: WorkoutTemplate[];
   exerciseMap: Map<string, Exercise>;
   selectedSessionId: string | null;
   onSelectSession: (id: string) => void;
+  onSaveWorkout: (workout: WorkoutTemplate) => void;
 }
 
 const FATIGUE_STYLES: Record<FatigueLevel, string> = {
@@ -286,11 +302,281 @@ function SetDropoffChart({ exercise }: { exercise: StreetExerciseSessionAnalysis
   );
 }
 
+const REC_BOX_STYLES: Record<RecommendationAction, string> = {
+  increase: 'border-emerald-500/30 bg-emerald-500/[0.07]',
+  decrease: 'border-amber-500/30 bg-amber-500/[0.07]',
+  maintain: 'border-cyan-500/25 bg-cyan-500/[0.06]',
+};
+
+const REC_BADGE_STYLES: Record<RecommendationAction, string> = {
+  increase: 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300',
+  decrease: 'bg-amber-500/20 text-amber-700 dark:text-amber-300',
+  maintain: 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300',
+};
+
+function findTemplateExerciseIndex(
+  template: WorkoutTemplate,
+  ex: StreetExerciseSessionAnalysis,
+  exerciseMap: Map<string, Exercise>
+): number {
+  const targetNameLower = ex.exerciseName.trim().toLowerCase();
+  const exactIdx = template.exercises.findIndex((item) => {
+    const baseName = exerciseMap.get(item.exerciseId)?.name ?? '';
+    const fullTitle = formatExerciseTitle(baseName, item.variant).trim().toLowerCase();
+    return fullTitle === targetNameLower;
+  });
+  if (exactIdx !== -1) return exactIdx;
+  return template.exercises.findIndex((item) => item.exerciseId === ex.exerciseId);
+}
+
+function buildUpdatedWorkoutExercise(
+  item: WorkoutExercise,
+  setsCount: number,
+  targetPerSet: number
+): WorkoutExercise {
+  const defaultWeight = item.sets[0]?.weightKg;
+  const nextSets = Array.from({ length: setsCount }, (_, idx) => {
+    const existing = item.sets[idx];
+    return {
+      id: existing?.id ?? generateId('s'),
+      target: targetPerSet,
+      weightKg: existing ? existing.weightKg : defaultWeight,
+    };
+  });
+  return { ...item, sets: nextSets };
+}
+
+function isPlanMatchingExercise(
+  templateItem: WorkoutExercise | null,
+  setsCount: number,
+  targetPerSet: number
+): boolean {
+  if (!templateItem || templateItem.sets.length !== setsCount) return false;
+  return templateItem.sets.every((s) => s.target === targetPerSet);
+}
+
+function ExerciseRecommendationPanel({
+  exercise,
+  templateExercise,
+  templateName,
+  onApply,
+}: {
+  exercise: StreetExerciseSessionAnalysis;
+  templateExercise: WorkoutExercise | null;
+  templateName: string | null;
+  onApply: (setsCount: number, targetPerSet: number) => void;
+}) {
+  const rec = exercise.recommendation;
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customSets, setCustomSets] = useState(rec.primary.setsCount);
+  const [customTarget, setCustomTarget] = useState(rec.primary.targetPerSet);
+
+  const stepSize = exercise.unit === 'seconds' ? 5 : 1;
+  const unitSuffix = exercise.unit === 'seconds' ? 's' : ' reps';
+
+  const primaryApplied = isPlanMatchingExercise(
+    templateExercise,
+    rec.primary.setsCount,
+    rec.primary.targetPerSet
+  );
+  const altApplied =
+    rec.alternative !== null &&
+    isPlanMatchingExercise(
+      templateExercise,
+      rec.alternative.setsCount,
+      rec.alternative.targetPerSet
+    );
+  const customApplied = isPlanMatchingExercise(templateExercise, customSets, customTarget);
+
+  const openCustomEditor = () => {
+    setCustomSets(templateExercise?.sets.length ?? rec.primary.setsCount);
+    setCustomTarget(templateExercise?.sets[0]?.target ?? rec.primary.targetPerSet);
+    setCustomOpen((prev) => !prev);
+  };
+
+  return (
+    <div className={`space-y-2.5 rounded-xl border p-3.5 ${REC_BOX_STYLES[rec.action]}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+          <Sparkles className="h-3.5 w-3.5 text-cyan-500" />
+          Recommandation prochaine séance
+        </span>
+        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${REC_BADGE_STYLES[rec.action]}`}>
+          {rec.badgeLabel}
+        </span>
+      </div>
+
+      <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300">{rec.reason}</p>
+
+      {rec.historyNote && (
+        <p className="text-[11px] font-semibold text-cyan-700 dark:text-cyan-300">
+          {rec.historyNote}
+        </p>
+      )}
+
+      {/* Action buttons (clickable if matching template exists, otherwise informational badges) */}
+      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+        {templateExercise ? (
+          <>
+            <button
+              type="button"
+              onClick={() => onApply(rec.primary.setsCount, rec.primary.targetPerSet)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                primaryApplied
+                  ? 'border-emerald-500/40 bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                  : 'border-slate-300/80 bg-white text-slate-800 hover:border-cyan-400 hover:text-cyan-600 dark:border-white/15 dark:bg-white/[0.06] dark:text-slate-100 dark:hover:border-cyan-400'
+              }`}
+            >
+              {primaryApplied && <Check className="h-3.5 w-3.5" />}
+              <span>{rec.primary.label}</span>
+              <span className="text-[10px] font-semibold opacity-75">
+                ({rec.primary.shortDelta})
+              </span>
+            </button>
+
+            {rec.alternative && (
+              <button
+                type="button"
+                onClick={() =>
+                  onApply(rec.alternative!.setsCount, rec.alternative!.targetPerSet)
+                }
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                  altApplied
+                    ? 'border-emerald-500/40 bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                    : 'border-slate-300/80 bg-white/80 text-slate-700 hover:border-cyan-400 hover:text-cyan-600 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-200 dark:hover:border-cyan-400'
+                }`}
+              >
+                {altApplied && <Check className="h-3.5 w-3.5" />}
+                <span>{rec.alternative.label}</span>
+                <span className="text-[10px] font-semibold opacity-75">
+                  ({rec.alternative.shortDelta})
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={openCustomEditor}
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                customOpen
+                  ? 'border-cyan-400 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                  : 'border-slate-200/80 bg-white/60 text-slate-500 hover:text-slate-800 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-400 dark:hover:text-slate-200'
+              }`}
+            >
+              <SlidersHorizontal className="h-3 w-3" />
+              Ressenti / Perso
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/80 px-3 py-1.5 text-xs font-bold dark:bg-white/[0.06]">
+              <span>{rec.primary.label}</span>
+              <span className="text-[10px] font-semibold text-slate-500">
+                ({rec.primary.shortDelta})
+              </span>
+            </span>
+            {rec.alternative && (
+              <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/60 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:bg-white/[0.04] dark:text-slate-300">
+                <span>ou {rec.alternative.label}</span>
+                <span className="text-[10px] opacity-75">({rec.alternative.shortDelta})</span>
+              </span>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Inline Custom Adjuster (user's own feeling / ressenti) */}
+      {templateExercise && customOpen && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200/80 bg-white/85 p-2.5 dark:border-white/10 dark:bg-[#0d121c]/85">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="font-semibold text-slate-500">Séries</span>
+              <button
+                type="button"
+                onClick={() => setCustomSets((s) => Math.max(1, s - 1))}
+                className="rounded-lg border border-slate-200 p-1 hover:bg-slate-100 dark:border-white/10 dark:hover:bg-white/10"
+                aria-label="Retirer une série"
+              >
+                <Minus className="h-3 w-3" />
+              </button>
+              <span className="w-5 text-center font-bold tabular-nums">{customSets}</span>
+              <button
+                type="button"
+                onClick={() => setCustomSets((s) => Math.min(12, s + 1))}
+                className="rounded-lg border border-slate-200 p-1 hover:bg-slate-100 dark:border-white/10 dark:hover:bg-white/10"
+                aria-label="Ajouter une série"
+              >
+                <Plus className="h-3 w-3" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="font-semibold text-slate-500">
+                {exercise.unit === 'seconds' ? 'Durée' : 'Reps'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setCustomTarget((t) => Math.max(1, t - stepSize))}
+                className="rounded-lg border border-slate-200 p-1 hover:bg-slate-100 dark:border-white/10 dark:hover:bg-white/10"
+                aria-label="Réduire la cible"
+              >
+                <Minus className="h-3 w-3" />
+              </button>
+              <span className="min-w-[36px] text-center font-bold tabular-nums">
+                {customTarget}
+                {exercise.unit === 'seconds' ? 's' : ''}
+              </span>
+              <button
+                type="button"
+                onClick={() => setCustomTarget((t) => Math.min(300, t + stepSize))}
+                className="rounded-lg border border-slate-200 p-1 hover:bg-slate-100 dark:border-white/10 dark:hover:bg-white/10"
+                aria-label="Augmenter la cible"
+              >
+                <Plus className="h-3 w-3" />
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              onApply(customSets, customTarget);
+              setCustomOpen(false);
+            }}
+            className="btn-primary px-3 py-1.5 text-xs"
+          >
+            {customApplied ? (
+              <>
+                <Check className="h-3.5 w-3.5" />
+                Déjà actif
+              </>
+            ) : (
+              <>Appliquer {customSets} × {customTarget}{unitSuffix}</>
+            )}
+          </button>
+        </div>
+      )}
+
+      {/* Current template state indicator */}
+      {templateExercise && templateName && (
+        <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          Objectif actuel dans &laquo; {templateName} &raquo; :{' '}
+          <strong className="text-slate-700 dark:text-slate-200">
+            {summarizeSets(templateExercise.sets, exercise.unit)}
+          </strong>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function SessionAnalyzer({
   history,
+  workouts,
   exerciseMap,
   selectedSessionId,
   onSelectSession,
+  onSaveWorkout,
 }: SessionAnalyzerProps) {
   const [outdoorSplitMetric, setOutdoorSplitMetric] = useState<'pace' | 'speed'>('pace');
 
@@ -318,6 +604,78 @@ export function SessionAnalyzer({
     if (!selectedLog) return null;
     return analyzeSingleSession(selectedLog, history, exerciseMap);
   }, [selectedLog, history, exerciseMap]);
+
+  // Match the workout template in user's library so recommendations can be applied in 1 click
+  const matchingTemplate = useMemo(() => {
+    if (!selectedLog || resolveLogDiscipline(selectedLog) !== 'street_workout') return null;
+    const byId = workouts.find(
+      (w) => w.id === selectedLog.workoutId && w.discipline === 'street_workout'
+    );
+    if (byId) return byId;
+    const lowerName = selectedLog.workoutName.trim().toLowerCase();
+    return (
+      workouts.find(
+        (w) =>
+          w.discipline === 'street_workout' && w.name.trim().toLowerCase() === lowerName
+      ) ?? null
+    );
+  }, [selectedLog, workouts]);
+
+  const handleApplyExerciseTarget = (
+    ex: StreetExerciseSessionAnalysis,
+    setsCount: number,
+    targetPerSet: number
+  ) => {
+    if (!matchingTemplate) return;
+    const idx = findTemplateExerciseIndex(matchingTemplate, ex, exerciseMap);
+    if (idx === -1) return;
+    const updatedExercises = matchingTemplate.exercises.map((item, i) =>
+      i === idx ? buildUpdatedWorkoutExercise(item, setsCount, targetPerSet) : item
+    );
+    onSaveWorkout({
+      ...matchingTemplate,
+      exercises: updatedExercises,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const handleApplyAllRecommendations = () => {
+    if (!matchingTemplate || !analysis || analysis.kind !== 'street_workout') return;
+    const updatedExercises = [...matchingTemplate.exercises];
+    let changed = false;
+    for (const ex of analysis.exercises) {
+      if (ex.recommendation.action === 'maintain') continue;
+      const idx = findTemplateExerciseIndex(matchingTemplate, ex, exerciseMap);
+      if (idx === -1) continue;
+      updatedExercises[idx] = buildUpdatedWorkoutExercise(
+        updatedExercises[idx],
+        ex.recommendation.primary.setsCount,
+        ex.recommendation.primary.targetPerSet
+      );
+      changed = true;
+    }
+    if (changed) {
+      onSaveWorkout({
+        ...matchingTemplate,
+        exercises: updatedExercises,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+  };
+
+  const pendingAutoRecsCount = useMemo(() => {
+    if (!matchingTemplate || !analysis || analysis.kind !== 'street_workout') return 0;
+    return analysis.exercises.filter((ex) => {
+      if (ex.recommendation.action === 'maintain') return false;
+      const idx = findTemplateExerciseIndex(matchingTemplate, ex, exerciseMap);
+      if (idx === -1) return false;
+      return !isPlanMatchingExercise(
+        matchingTemplate.exercises[idx],
+        ex.recommendation.primary.setsCount,
+        ex.recommendation.primary.targetPerSet
+      );
+    }).length;
+  }, [matchingTemplate, analysis, exerciseMap]);
 
   if (!selectedLog || !analysis) return null;
 
@@ -608,62 +966,87 @@ export function SessionAnalyzer({
               </div>
             ) : (
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="font-display text-sm font-bold uppercase tracking-wider text-slate-500">
-                    Évolution des reps / secondes par exercice (fatigue au fil des séries)
+                    Évolution par exercice &amp; recommandations d&apos;objectifs
                   </h4>
+                  {matchingTemplate && pendingAutoRecsCount >= 2 && (
+                    <button
+                      type="button"
+                      onClick={handleApplyAllRecommendations}
+                      className="btn-primary px-3.5 py-1.5 text-xs"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Tout appliquer à &laquo; {matchingTemplate.name} &raquo; ({pendingAutoRecsCount})
+                    </button>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
                   {analysis.exercises.map((ex) => {
                     const catMeta = CATEGORY_META[ex.category];
                     const shortSuffix = ex.unit === 'seconds' ? 's' : '';
+                    const tplIdx = matchingTemplate
+                      ? findTemplateExerciseIndex(matchingTemplate, ex, exerciseMap)
+                      : -1;
+                    const tplExercise =
+                      matchingTemplate && tplIdx !== -1
+                        ? matchingTemplate.exercises[tplIdx]
+                        : null;
+
                     return (
                       <div
                         key={ex.key}
                         className="surface-inset flex flex-col justify-between gap-3 p-4"
                       >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <h5 className="font-display text-base font-bold">
-                                {ex.exerciseName}
-                              </h5>
-                              <span
-                                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${catMeta.badgeClass}`}
-                              >
-                                {catMeta.label}
-                              </span>
-                              {ex.maxWeightKg > 0 && (
-                                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-300">
-                                  +{ex.maxWeightKg} kg
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h5 className="font-display text-base font-bold">
+                                  {ex.exerciseName}
+                                </h5>
+                                <span
+                                  className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${catMeta.badgeClass}`}
+                                >
+                                  {catMeta.label}
                                 </span>
-                              )}
+                                {ex.maxWeightKg > 0 && (
+                                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-300">
+                                    +{ex.maxWeightKg} kg
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                                {ex.sets.length} série{ex.sets.length > 1 ? 's' : ''} ({ex.shareOfSessionSetsPct}% de la séance)
+                                {ex.sets.length >= 2 && (
+                                  <>
+                                    {' '}
+                                    · S1 : <strong>{ex.firstSetActual}{shortSuffix}</strong> → S{ex.sets.length} :{' '}
+                                    <strong>{ex.lastSetActual}{shortSuffix}</strong>
+                                  </>
+                                )}
+                              </p>
                             </div>
-                            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                              {ex.sets.length} série{ex.sets.length > 1 ? 's' : ''} ({ex.shareOfSessionSetsPct}% de la séance)
-                              {ex.sets.length >= 2 && (
-                                <>
-                                  {' '}
-                                  · S1 : <strong>{ex.firstSetActual}{shortSuffix}</strong> → S{ex.sets.length} :{' '}
-                                  <strong>{ex.lastSetActual}{shortSuffix}</strong>
-                                </>
-                              )}
-                            </p>
+
+                            <span
+                              className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${FATIGUE_STYLES[ex.fatigueLevel]}`}
+                            >
+                              {ex.fatigueLabel}
+                            </span>
                           </div>
 
-                          <span
-                            className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${FATIGUE_STYLES[ex.fatigueLevel]}`}
-                          >
-                            {ex.fatigueLabel}
-                          </span>
+                          <SetDropoffChart exercise={ex} />
                         </div>
 
-                        <SetDropoffChart exercise={ex} />
-
-                        <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                          {ex.fatigueHint}
-                        </p>
+                        <ExerciseRecommendationPanel
+                          exercise={ex}
+                          templateExercise={tplExercise}
+                          templateName={matchingTemplate?.name ?? null}
+                          onApply={(setsCount, targetPerSet) =>
+                            handleApplyExerciseTarget(ex, setsCount, targetPerSet)
+                          }
+                        />
                       </div>
                     );
                   })}

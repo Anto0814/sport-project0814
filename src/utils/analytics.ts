@@ -1248,6 +1248,24 @@ export interface AnalyzedSetPoint {
   hitTarget: boolean;
 }
 
+export type RecommendationAction = 'increase' | 'decrease' | 'maintain';
+
+export interface ExerciseRecommendationOption {
+  setsCount: number;
+  targetPerSet: number;
+  label: string;
+  shortDelta: string;
+}
+
+export interface ExerciseRecommendation {
+  action: RecommendationAction;
+  badgeLabel: string;
+  primary: ExerciseRecommendationOption;
+  alternative: ExerciseRecommendationOption | null;
+  reason: string;
+  historyNote: string | null;
+}
+
 export interface StreetExerciseSessionAnalysis {
   key: string;
   exerciseId: string;
@@ -1272,6 +1290,7 @@ export interface StreetExerciseSessionAnalysis {
   fatigueLabel: string;
   fatigueHint: string;
   shareOfSessionSetsPct: number;
+  recommendation: ExerciseRecommendation;
 }
 
 export interface StreetSessionDeepAnalysis {
@@ -1373,6 +1392,236 @@ function classifyFatigue(
   };
 }
 
+function roundSecondsStep(sec: number): number {
+  if (sec <= 10) return Math.max(5, Math.round(sec));
+  return Math.max(5, Math.round(sec / 5) * 5);
+}
+
+function formatPlanLabel(setsCount: number, target: number, unit: 'reps' | 'seconds'): string {
+  return unit === 'seconds' ? `${setsCount} × ${target}s` : `${setsCount} × ${target} reps`;
+}
+
+function buildExerciseRecommendation(params: {
+  exerciseId: string;
+  exerciseName: string;
+  unit: 'reps' | 'seconds';
+  sets: AnalyzedSetPoint[];
+  avgSetActual: number;
+  totalVolume: number;
+  totalTarget: number;
+  dropPct: number | null;
+  currentLogTime: number;
+  allHistory: WorkoutSessionLog[];
+}): ExerciseRecommendation {
+  const {
+    exerciseId,
+    exerciseName,
+    unit,
+    sets,
+    avgSetActual,
+    totalVolume,
+    totalTarget,
+    dropPct,
+    currentLogTime,
+    allHistory,
+  } = params;
+
+  const setsCount = sets.length;
+  const suffix = unit === 'seconds' ? 's' : ' reps';
+  const setsWithTarget = sets.filter((s) => s.target > 0);
+  const currentTarget =
+    setsWithTarget.length > 0
+      ? Math.round(
+          setsWithTarget.reduce((acc, s) => acc + s.target, 0) / setsWithTarget.length
+        )
+      : Math.max(1, Math.round(avgSetActual));
+
+  const metCount = setsWithTarget.filter((s) => s.actual >= s.target).length;
+  const missedCount = setsWithTarget.length - metCount;
+  const completionRatio = totalTarget > 0 ? totalVolume / totalTarget : 1;
+
+  // Check up to 2 earlier sessions of the same exercise for multi-session trend context
+  const recentEarlierStats: { allHit: boolean; ratio: number }[] = [];
+  const earlierLogs = allHistory
+    .filter(
+      (h) =>
+        resolveLogDiscipline(h) === 'street_workout' &&
+        new Date(h.finishedAt).getTime() < currentLogTime
+    )
+    .sort((a, b) => new Date(b.finishedAt).getTime() - new Date(a.finishedAt).getTime());
+
+  for (const h of earlierLogs) {
+    if (recentEarlierStats.length >= 2) break;
+    const match = h.exercises.find(
+      (e) =>
+        e.exerciseName.toLowerCase() === exerciseName.toLowerCase() ||
+        (exerciseId && e.exerciseId === exerciseId)
+    );
+    if (!match) continue;
+    const done = match.sets.filter((s) => s.completed && s.target > 0);
+    if (done.length === 0) continue;
+    const vol = done.reduce((a, b) => a + Math.max(0, b.actual || 0), 0);
+    const tgt = done.reduce((a, b) => a + Math.max(0, b.target || 0), 0);
+    const allHit = done.every((s) => s.actual >= s.target);
+    recentEarlierStats.push({ allHit, ratio: tgt > 0 ? vol / tgt : 1 });
+  }
+
+  // CASE 1: 100% of sets hit (or exceeded) target -> Recommend progression!
+  if (setsWithTarget.length > 0 && metCount === setsWithTarget.length) {
+    const exceeded = totalVolume > totalTarget;
+    let step: number;
+    if (unit === 'seconds') {
+      step = currentTarget >= 20 ? 5 : 3;
+    } else {
+      // +1 rep for lower rep ranges (<= 9), +2 reps for >= 10 (or if already exceeded strongly)
+      step = currentTarget >= 10 || (exceeded && avgSetActual >= currentTarget + 1.5) ? 2 : 1;
+    }
+
+    const nextTarget = Math.max(currentTarget + 1, Math.round(Math.max(currentTarget, avgSetActual)) + (exceeded ? 1 : 0));
+    const proposedTarget = Math.max(currentTarget + step, nextTarget);
+    const delta = proposedTarget - currentTarget;
+
+    const primary: ExerciseRecommendationOption = {
+      setsCount,
+      targetPerSet: proposedTarget,
+      label: formatPlanLabel(setsCount, proposedTarget, unit),
+      shortDelta:
+        unit === 'seconds'
+          ? `+${delta}s / série`
+          : `+${delta} rep${delta > 1 ? 's' : ''} / série`,
+    };
+
+    const alternative: ExerciseRecommendationOption | null =
+      setsCount < 6
+        ? {
+            setsCount: setsCount + 1,
+            targetPerSet: currentTarget,
+            label: formatPlanLabel(setsCount + 1, currentTarget, unit),
+            shortDelta: '+1 série',
+          }
+        : null;
+
+    const streak100 =
+      1 + recentEarlierStats.filter((r) => r.allHit).length;
+    const historyNote =
+      streak100 >= 2
+        ? `100 % validé sur ${streak100} séances récentes : palier largement acquis.`
+        : null;
+
+    return {
+      action: 'increase',
+      badgeLabel:
+        unit === 'seconds'
+          ? `Passer à +${delta}s`
+          : `Passer à +${delta} rep${delta > 1 ? 's' : ''}`,
+      primary,
+      alternative,
+      reason: `${metCount}/${setsWithTarget.length} séries validées à 100 %${
+        dropPct !== null && dropPct >= 0 ? ' sans baisse de régime' : ''
+      } — tu peux monter l'objectif ou ajouter une série.`,
+      historyNote,
+    };
+  }
+
+  // CASE 2: Often below target or strong fatigue drop-off -> Recommend adjusting target down (or fewer sets)
+  const clearlyBelow =
+    setsWithTarget.length > 0 &&
+    (completionRatio < 0.88 ||
+      missedCount >= Math.ceil(setsWithTarget.length / 2) ||
+      (dropPct !== null && dropPct <= -30));
+
+  if (clearlyBelow) {
+    const rawSuggested =
+      unit === 'seconds'
+        ? roundSecondsStep(avgSetActual)
+        : Math.round(avgSetActual);
+    const suggestedTarget = Math.max(1, Math.min(currentTarget - 1, rawSuggested));
+    const delta = currentTarget - suggestedTarget;
+
+    const primary: ExerciseRecommendationOption = {
+      setsCount,
+      targetPerSet: suggestedTarget,
+      label: formatPlanLabel(setsCount, suggestedTarget, unit),
+      shortDelta:
+        unit === 'seconds'
+          ? `-${delta}s / série`
+          : `-${delta} rep${delta > 1 ? 's' : ''} / série`,
+    };
+
+    // Alternative: drop 1 set if >= 3 sets, keeping higher reps based on the first N-1 sets
+    let alternative: ExerciseRecommendationOption | null = null;
+    if (setsCount >= 3) {
+      const firstSets = sets.slice(0, setsCount - 1);
+      const firstAvg =
+        firstSets.reduce((a, b) => a + b.actual, 0) / firstSets.length;
+      const altTargetRaw =
+        unit === 'seconds' ? roundSecondsStep(firstAvg) : Math.round(firstAvg);
+      const altTarget = Math.max(
+        suggestedTarget,
+        Math.min(currentTarget, Math.max(1, altTargetRaw))
+      );
+      alternative = {
+        setsCount: setsCount - 1,
+        targetPerSet: altTarget,
+        label: formatPlanLabel(setsCount - 1, altTarget, unit),
+        shortDelta: '-1 série (qualité)',
+      };
+    }
+
+    const lowStreak =
+      1 + recentEarlierStats.filter((r) => r.ratio < 0.88).length;
+    const historyNote =
+      lowStreak >= 2
+        ? `Objectif trop haut sur ${lowStreak} séances récentes : réajuster va te relancer proprement.`
+        : null;
+
+    return {
+      action: 'decrease',
+      badgeLabel: 'Réajuster à la baisse',
+      primary,
+      alternative,
+      reason: `${missedCount}/${setsWithTarget.length} séries sous la cible (moy. ${avgSetActual}${
+        unit === 'seconds' ? 's' : ''
+      } vs ${currentTarget}${suffix})${
+        dropPct !== null && dropPct <= -30 ? ` avec ${dropPct} % de chute` : ''
+      } : vise ${primary.label} régulier avant de remonter.`,
+      historyNote,
+    };
+  }
+
+  // CASE 3: Close to 100% -> Maintain current target (with optional -1 rep safety alternative)
+  const primary: ExerciseRecommendationOption = {
+    setsCount,
+    targetPerSet: currentTarget,
+    label: formatPlanLabel(setsCount, currentTarget, unit),
+    shortDelta: 'Maintenir',
+  };
+
+  const alternative: ExerciseRecommendationOption | null =
+    currentTarget > 2
+      ? {
+          setsCount,
+          targetPerSet:
+            unit === 'seconds' ? Math.max(5, currentTarget - 5) : currentTarget - 1,
+          label: formatPlanLabel(
+            setsCount,
+            unit === 'seconds' ? Math.max(5, currentTarget - 5) : currentTarget - 1,
+            unit
+          ),
+          shortDelta: unit === 'seconds' ? '-5s si fatigué' : '-1 rep si fatigué',
+        }
+      : null;
+
+  return {
+    action: 'maintain',
+    badgeLabel: 'Objectif bien calibré',
+    primary,
+    alternative,
+    reason: `Très proche du 100 % (${Math.round(completionRatio * 100)} % réalisé) : garde ${primary.label} sur la prochaine séance pour tout valider proprement.`,
+    historyNote: null,
+  };
+}
+
 export function analyzeSingleSession(
   log: WorkoutSessionLog,
   allHistory: WorkoutSessionLog[],
@@ -1466,6 +1715,19 @@ export function analyzeSingleSession(
 
       const fatigue = classifyFatigue(done.length, dropPct);
       const category = inferStreetCategory(ex.exerciseId, ex.exerciseName, exerciseMap);
+      const avgSetActual = Number((vol / done.length).toFixed(1));
+      const recommendation = buildExerciseRecommendation({
+        exerciseId: ex.exerciseId,
+        exerciseName: ex.exerciseName,
+        unit: ex.unit,
+        sets,
+        avgSetActual,
+        totalVolume: vol,
+        totalTarget: targetSum,
+        dropPct,
+        currentLogTime: new Date(log.finishedAt).getTime(),
+        allHistory,
+      });
 
       exercises.push({
         key: `${ex.exerciseId}_${idx}`,
@@ -1478,7 +1740,7 @@ export function analyzeSingleSession(
         lastSetActual: lastActual,
         bestSetActual: best,
         worstSetActual: Number.isFinite(worst) ? worst : 0,
-        avgSetActual: Number((vol / done.length).toFixed(1)),
+        avgSetActual,
         totalVolume: vol,
         totalTarget: targetSum,
         volumeDeltaVsTarget: vol - targetSum,
@@ -1493,6 +1755,7 @@ export function analyzeSingleSession(
         fatigueHint: fatigue.hint,
         shareOfSessionSetsPct:
           totalSets > 0 ? Math.round((done.length / totalSets) * 100) : 0,
+        recommendation,
       });
     });
 

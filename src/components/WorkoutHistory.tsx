@@ -21,6 +21,7 @@ import {
   PlannedWorkout,
   WorkoutProgram,
   WorkoutSessionLog,
+  WorkoutTemplate,
 } from '../types/workout';
 import {
   DISCIPLINE_META,
@@ -34,22 +35,26 @@ import { RunStatsCard } from './RunStatsCard';
 
 interface WorkoutHistoryProps {
   history: WorkoutSessionLog[];
+  workouts: WorkoutTemplate[];
   exerciseMap: Map<string, Exercise>;
   plannedWorkouts: PlannedWorkout[];
   programs: WorkoutProgram[];
   onOpenImportRun: () => void;
   onDeleteLog: (id: string) => void;
+  onSaveWorkout: (workout: WorkoutTemplate) => void;
 }
 
 type HistorySubTab = 'analytics' | 'journal';
 
 export function WorkoutHistory({
   history,
+  workouts,
   exerciseMap,
   plannedWorkouts,
   programs,
   onOpenImportRun,
   onDeleteLog,
+  onSaveWorkout,
 }: WorkoutHistoryProps) {
   const [subTab, setSubTab] = useState<HistorySubTab>('analytics');
   const [disciplineFilter, setDisciplineFilter] = useState<Discipline | 'all'>('all');
@@ -136,11 +141,13 @@ export function WorkoutHistory({
       {subTab === 'analytics' ? (
         <AnalyticsDashboard
           history={history}
+          workouts={workouts}
           exerciseMap={exerciseMap}
           plannedWorkouts={plannedWorkouts}
           programs={programs}
           focusedSessionId={focusedSessionId}
           focusRequestTick={focusRequestTick}
+          onSaveWorkout={onSaveWorkout}
         />
       ) : (
         <>
