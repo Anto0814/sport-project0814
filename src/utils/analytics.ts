@@ -1231,3 +1231,449 @@ export function computeOutdoorAnalytics(
     },
   };
 }
+
+// ============================================================
+// SINGLE-SESSION DEEP ANALYSIS (Street Workout, Running & Rando)
+// ============================================================
+
+export type FatigueLevel = 'progress' | 'steady' | 'mild' | 'moderate' | 'high' | 'single';
+
+export interface AnalyzedSetPoint {
+  setNumber: number;
+  target: number;
+  actual: number;
+  weightKg: number;
+  deltaFromFirst: number;
+  dropPctFromFirst: number | null;
+  hitTarget: boolean;
+}
+
+export interface StreetExerciseSessionAnalysis {
+  key: string;
+  exerciseId: string;
+  exerciseName: string;
+  unit: 'reps' | 'seconds';
+  category: StreetWorkoutCategory;
+  sets: AnalyzedSetPoint[];
+  firstSetActual: number;
+  lastSetActual: number;
+  bestSetActual: number;
+  worstSetActual: number;
+  avgSetActual: number;
+  totalVolume: number;
+  totalTarget: number;
+  volumeDeltaVsTarget: number;
+  targetHitRatePct: number | null;
+  maxWeightKg: number;
+  weightedVolume: number;
+  dropValue: number | null; // last - first (negative = drop)
+  dropPct: number | null; // % change from set 1 to last set
+  fatigueLevel: FatigueLevel;
+  fatigueLabel: string;
+  fatigueHint: string;
+  shareOfSessionSetsPct: number;
+}
+
+export interface StreetSessionDeepAnalysis {
+  kind: 'street_workout';
+  totalSets: number;
+  totalReps: number;
+  totalHoldSec: number;
+  totalWeightedVolume: number;
+  targetHitRatePct: number | null;
+  setsMetTarget: number;
+  setsWithTarget: number;
+  avgDropPct: number | null;
+  exercises: StreetExerciseSessionAnalysis[];
+  previousComparison: {
+    dateStr: string;
+    repsDelta: number;
+    holdDeltaSec: number;
+    setsDelta: number;
+    durationDeltaSec: number;
+  } | null;
+}
+
+export interface OutdoorSessionDeepAnalysis {
+  kind: 'outdoor';
+  discipline: 'running' | 'rando';
+  distanceKm: number;
+  movingDurationSec: number;
+  stoppedDurationSec: number;
+  activeRatioPct: number;
+  avgMovingPaceSecPerKm: number;
+  avgMovingSpeedKmh: number;
+  elevationGainM: number;
+  elevationLossM: number;
+  avgHeartRate?: number;
+  maxHeartRate?: number;
+  firstHalfPaceSecPerKm: number | null;
+  secondHalfPaceSecPerKm: number | null;
+  halfDeltaSecPerKm: number | null;
+  halfDeltaPct: number | null;
+  splitPattern: 'negative' | 'even' | 'positive' | 'insufficient';
+  fastestSplit: { kmIndex: number; paceSecPerKm: number } | null;
+  slowestSplit: { kmIndex: number; paceSecPerKm: number } | null;
+  paceSpreadSecPerKm: number | null;
+  elevationProfile: { distKm: number; ele: number }[];
+  vsDisciplineAvg: {
+    otherCount: number;
+    paceDeltaSecPerKm: number | null; // negative = faster than avg
+    distanceDeltaKm: number;
+  } | null;
+}
+
+export type SingleSessionDeepAnalysis =
+  | StreetSessionDeepAnalysis
+  | OutdoorSessionDeepAnalysis;
+
+function classifyFatigue(
+  setsCount: number,
+  dropPct: number | null
+): { level: FatigueLevel; label: string; hint: string } {
+  if (setsCount < 2 || dropPct === null) {
+    return {
+      level: 'single',
+      label: 'Série unique',
+      hint: 'Ajoute au moins 2 séries pour mesurer la tenue sur la durée.',
+    };
+  }
+  if (dropPct > 0) {
+    return {
+      level: 'progress',
+      label: `En hausse (+${dropPct}%)`,
+      hint: 'Tu as fini plus fort que sur la 1re série — belle marge de progression.',
+    };
+  }
+  if (dropPct === 0) {
+    return {
+      level: 'steady',
+      label: 'Maintien parfait (0%)',
+      hint: 'Constance exemplaire du début à la fin des séries.',
+    };
+  }
+  if (dropPct >= -15) {
+    return {
+      level: 'mild',
+      label: `Fatigue légère (${dropPct}%)`,
+      hint: 'Légère baisse normale, très bon contrôle de la récupération.',
+    };
+  }
+  if (dropPct >= -30) {
+    return {
+      level: 'moderate',
+      label: `Baisse modérée (${dropPct}%)`,
+      hint: 'Fatigue accumulée sur les dernières séries — zone de travail efficace.',
+    };
+  }
+  return {
+    level: 'high',
+    label: `Forte baisse (${dropPct}%)`,
+    hint: 'Chute marquée entre la 1re et la dernière série : allonge un peu le repos ou dose la 1re série.',
+  };
+}
+
+export function analyzeSingleSession(
+  log: WorkoutSessionLog,
+  allHistory: WorkoutSessionLog[],
+  exerciseMap: Map<string, Exercise>
+): SingleSessionDeepAnalysis {
+  const disc = resolveLogDiscipline(log);
+
+  if (disc === 'street_workout') {
+    let totalSets = 0;
+    let totalReps = 0;
+    let totalHoldSec = 0;
+    let totalWeightedVolume = 0;
+    let setsMetTarget = 0;
+    let setsWithTarget = 0;
+    let ratioSum = 0;
+
+    // Count total completed sets first to compute share %
+    for (const ex of log.exercises) {
+      totalSets += ex.sets.filter((s) => s.completed).length;
+    }
+
+    const exercises: StreetExerciseSessionAnalysis[] = [];
+    const dropPcts: number[] = [];
+
+    log.exercises.forEach((ex, idx) => {
+      const done = ex.sets.filter((s) => s.completed);
+      if (done.length === 0) return;
+
+      const firstActual = Math.max(0, done[0].actual || 0);
+      const lastActual = Math.max(0, done[done.length - 1].actual || 0);
+
+      let best = 0;
+      let worst = Infinity;
+      let vol = 0;
+      let targetSum = 0;
+      let maxWeight = 0;
+      let weightedVol = 0;
+      let exRatioSum = 0;
+      let exRatioCount = 0;
+
+      const sets: AnalyzedSetPoint[] = done.map((s, sIdx) => {
+        const actual = Math.max(0, s.actual || 0);
+        const target = Math.max(0, s.target || 0);
+        const w = Math.max(0, s.weightKg || 0);
+
+        if (actual > best) best = actual;
+        if (actual < worst) worst = actual;
+        vol += actual;
+        targetSum += target;
+        if (w > maxWeight) maxWeight = w;
+        weightedVol += actual * w;
+
+        if (ex.unit === 'seconds') totalHoldSec += actual;
+        else totalReps += actual;
+        totalWeightedVolume += actual * w;
+
+        const hitTarget = target > 0 ? actual >= target : true;
+        if (target > 0) {
+          setsWithTarget++;
+          const ratio = Math.min(1.5, actual / target);
+          ratioSum += ratio;
+          exRatioSum += ratio;
+          exRatioCount++;
+          if (actual >= target) setsMetTarget++;
+        }
+
+        const deltaFromFirst = actual - firstActual;
+        const dropPctFromFirst =
+          sIdx > 0 && firstActual > 0
+            ? Math.round(((actual - firstActual) / firstActual) * 100)
+            : null;
+
+        return {
+          setNumber: sIdx + 1,
+          target,
+          actual,
+          weightKg: w,
+          deltaFromFirst,
+          dropPctFromFirst,
+          hitTarget,
+        };
+      });
+
+      const dropValue = done.length >= 2 ? lastActual - firstActual : null;
+      const dropPct =
+        done.length >= 2 && firstActual > 0
+          ? Math.round(((lastActual - firstActual) / firstActual) * 100)
+          : null;
+
+      if (dropPct !== null) dropPcts.push(dropPct);
+
+      const fatigue = classifyFatigue(done.length, dropPct);
+      const category = inferStreetCategory(ex.exerciseId, ex.exerciseName, exerciseMap);
+
+      exercises.push({
+        key: `${ex.exerciseId}_${idx}`,
+        exerciseId: ex.exerciseId,
+        exerciseName: ex.exerciseName,
+        unit: ex.unit,
+        category,
+        sets,
+        firstSetActual: firstActual,
+        lastSetActual: lastActual,
+        bestSetActual: best,
+        worstSetActual: Number.isFinite(worst) ? worst : 0,
+        avgSetActual: Number((vol / done.length).toFixed(1)),
+        totalVolume: vol,
+        totalTarget: targetSum,
+        volumeDeltaVsTarget: vol - targetSum,
+        targetHitRatePct:
+          exRatioCount > 0 ? Math.round((exRatioSum / exRatioCount) * 100) : null,
+        maxWeightKg: maxWeight,
+        weightedVolume: Math.round(weightedVol),
+        dropValue,
+        dropPct,
+        fatigueLevel: fatigue.level,
+        fatigueLabel: fatigue.label,
+        fatigueHint: fatigue.hint,
+        shareOfSessionSetsPct:
+          totalSets > 0 ? Math.round((done.length / totalSets) * 100) : 0,
+      });
+    });
+
+    // Find most recent earlier session with same workoutId or same workoutName
+    const logTime = new Date(log.finishedAt).getTime();
+    const earlierSame = allHistory
+      .filter(
+        (h) =>
+          h.id !== log.id &&
+          resolveLogDiscipline(h) === 'street_workout' &&
+          new Date(h.finishedAt).getTime() < logTime &&
+          (h.workoutId === log.workoutId ||
+            h.workoutName.trim().toLowerCase() === log.workoutName.trim().toLowerCase())
+      )
+      .sort((a, b) => new Date(b.finishedAt).getTime() - new Date(a.finishedAt).getTime())[0];
+
+    let previousComparison: StreetSessionDeepAnalysis['previousComparison'] = null;
+    if (earlierSame) {
+      let prevReps = 0;
+      let prevHold = 0;
+      let prevSets = 0;
+      for (const ex of earlierSame.exercises) {
+        for (const s of ex.sets) {
+          if (!s.completed) continue;
+          prevSets++;
+          if (ex.unit === 'seconds') prevHold += Math.max(0, s.actual || 0);
+          else prevReps += Math.max(0, s.actual || 0);
+        }
+      }
+      previousComparison = {
+        dateStr: toLocalDateStr(new Date(earlierSame.finishedAt)),
+        repsDelta: totalReps - prevReps,
+        holdDeltaSec: totalHoldSec - prevHold,
+        setsDelta: totalSets - prevSets,
+        durationDeltaSec: (log.durationSec || 0) - (earlierSame.durationSec || 0),
+      };
+    }
+
+    return {
+      kind: 'street_workout',
+      totalSets,
+      totalReps,
+      totalHoldSec,
+      totalWeightedVolume: Math.round(totalWeightedVolume),
+      targetHitRatePct: setsWithTarget > 0 ? Math.round((ratioSum / setsWithTarget) * 100) : null,
+      setsMetTarget,
+      setsWithTarget,
+      avgDropPct:
+        dropPcts.length > 0
+          ? Math.round(dropPcts.reduce((a, b) => a + b, 0) / dropPcts.length)
+          : null,
+      exercises,
+      previousComparison,
+    };
+  }
+
+  // Outdoor (Running or Rando)
+  const stats = log.runStats;
+  const distanceKm = stats?.distanceKm ?? 0;
+  const movingDurationSec = stats?.movingDurationSec ?? log.durationSec ?? 0;
+  const stoppedDurationSec = stats?.stoppedDurationSec ?? 0;
+  const totalElapsed = movingDurationSec + stoppedDurationSec;
+  const activeRatioPct =
+    totalElapsed > 0 ? Math.round((movingDurationSec / totalElapsed) * 100) : 100;
+
+  const validSplits = (stats?.splits ?? []).filter(
+    (s) => s.distanceKm >= 0.4 && s.paceSecPerKm > 0
+  );
+
+  let firstHalfPaceSecPerKm: number | null = null;
+  let secondHalfPaceSecPerKm: number | null = null;
+  let halfDeltaSecPerKm: number | null = null;
+  let halfDeltaPct: number | null = null;
+  let splitPattern: OutdoorSessionDeepAnalysis['splitPattern'] = 'insufficient';
+
+  if (validSplits.length >= 2) {
+    const mid = Math.floor(validSplits.length / 2);
+    const h1 = validSplits.slice(0, mid);
+    const h2 = validSplits.slice(mid);
+    const d1 = h1.reduce((a, b) => a + b.distanceKm, 0);
+    const t1 = h1.reduce((a, b) => a + b.movingTimeSec, 0);
+    const d2 = h2.reduce((a, b) => a + b.distanceKm, 0);
+    const t2 = h2.reduce((a, b) => a + b.movingTimeSec, 0);
+
+    if (d1 > 0 && d2 > 0) {
+      firstHalfPaceSecPerKm = Math.round(t1 / d1);
+      secondHalfPaceSecPerKm = Math.round(t2 / d2);
+      halfDeltaSecPerKm = secondHalfPaceSecPerKm - firstHalfPaceSecPerKm;
+      halfDeltaPct = Math.round((halfDeltaSecPerKm / firstHalfPaceSecPerKm) * 100);
+      if (halfDeltaPct <= -2) splitPattern = 'negative';
+      else if (halfDeltaPct >= 2) splitPattern = 'positive';
+      else splitPattern = 'even';
+    }
+  }
+
+  const fullSplits = (stats?.splits ?? []).filter(
+    (s) => s.distanceKm >= 0.9 && s.paceSecPerKm > 0
+  );
+  let fastestSplit: OutdoorSessionDeepAnalysis['fastestSplit'] = null;
+  let slowestSplit: OutdoorSessionDeepAnalysis['slowestSplit'] = null;
+  for (const s of fullSplits) {
+    if (!fastestSplit || s.paceSecPerKm < fastestSplit.paceSecPerKm) {
+      fastestSplit = { kmIndex: s.kmIndex, paceSecPerKm: Math.round(s.paceSecPerKm) };
+    }
+    if (!slowestSplit || s.paceSecPerKm > slowestSplit.paceSecPerKm) {
+      slowestSplit = { kmIndex: s.kmIndex, paceSecPerKm: Math.round(s.paceSecPerKm) };
+    }
+  }
+  const paceSpreadSecPerKm =
+    fastestSplit && slowestSplit
+      ? slowestSplit.paceSecPerKm - fastestSplit.paceSecPerKm
+      : null;
+
+  // Elevation profile from routePreview (downsampled to <= 50 pts)
+  const rawEle = (stats?.routePreview ?? []).filter(
+    (p): p is { lat: number; lon: number; ele: number; distKm: number } =>
+      typeof p.ele === 'number' && Number.isFinite(p.ele)
+  );
+  const elevationProfile: { distKm: number; ele: number }[] = [];
+  if (rawEle.length >= 2) {
+    const step = Math.max(1, Math.floor(rawEle.length / 50));
+    for (let i = 0; i < rawEle.length; i += step) {
+      elevationProfile.push({
+        distKm: Number(rawEle[i].distKm.toFixed(2)),
+        ele: Math.round(rawEle[i].ele),
+      });
+    }
+    const last = rawEle[rawEle.length - 1];
+    if (
+      elevationProfile.length === 0 ||
+      elevationProfile[elevationProfile.length - 1].distKm !== Number(last.distKm.toFixed(2))
+    ) {
+      elevationProfile.push({
+        distKm: Number(last.distKm.toFixed(2)),
+        ele: Math.round(last.ele),
+      });
+    }
+  }
+
+  // Compare against user's average for this discipline (excluding this session)
+  const otherSameDisc = allHistory.filter(
+    (h) => h.id !== log.id && resolveLogDiscipline(h) === disc && Boolean(h.runStats)
+  );
+  let vsDisciplineAvg: OutdoorSessionDeepAnalysis['vsDisciplineAvg'] = null;
+  if (otherSameDisc.length > 0 && stats) {
+    const oDist = otherSameDisc.reduce((a, b) => a + (b.runStats?.distanceKm ?? 0), 0);
+    const oMov = otherSameDisc.reduce((a, b) => a + (b.runStats?.movingDurationSec ?? 0), 0);
+    const avgDist = oDist / otherSameDisc.length;
+    const avgPace = oDist > 0 ? oMov / oDist : 0;
+    vsDisciplineAvg = {
+      otherCount: otherSameDisc.length,
+      paceDeltaSecPerKm:
+        avgPace > 0 && stats.avgMovingPaceSecPerKm > 0
+          ? Math.round(stats.avgMovingPaceSecPerKm - avgPace)
+          : null,
+      distanceDeltaKm: Number((distanceKm - avgDist).toFixed(2)),
+    };
+  }
+
+  return {
+    kind: 'outdoor',
+    discipline: disc,
+    distanceKm,
+    movingDurationSec,
+    stoppedDurationSec,
+    activeRatioPct,
+    avgMovingPaceSecPerKm: stats?.avgMovingPaceSecPerKm ?? 0,
+    avgMovingSpeedKmh: stats?.avgMovingSpeedKmh ?? 0,
+    elevationGainM: Math.round(stats?.elevationGainM ?? 0),
+    elevationLossM: Math.round(stats?.elevationLossM ?? 0),
+    avgHeartRate: stats?.avgHeartRate,
+    maxHeartRate: stats?.maxHeartRate,
+    firstHalfPaceSecPerKm,
+    secondHalfPaceSecPerKm,
+    halfDeltaSecPerKm,
+    halfDeltaPct,
+    splitPattern,
+    fastestSplit,
+    slowestSplit,
+    paceSpreadSecPerKm,
+    elevationProfile,
+    vsDisciplineAvg,
+  };
+}

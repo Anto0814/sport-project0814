@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Award,
@@ -48,12 +48,15 @@ import {
   MuscleBalanceRadar,
   WeeklyVolumeBarChart,
 } from './analytics/Charts';
+import { SessionAnalyzer } from './analytics/SessionAnalyzer';
 
 interface AnalyticsDashboardProps {
   history: WorkoutSessionLog[];
   exerciseMap: Map<string, Exercise>;
   plannedWorkouts: PlannedWorkout[];
   programs: WorkoutProgram[];
+  focusedSessionId?: string | null;
+  focusRequestTick?: number;
 }
 
 const PERIOD_OPTIONS: { id: AnalyticsPeriod; label: string }[] = [
@@ -93,10 +96,24 @@ export function AnalyticsDashboard({
   exerciseMap,
   plannedWorkouts,
   programs,
+  focusedSessionId = null,
+  focusRequestTick = 0,
 }: AnalyticsDashboardProps) {
   const [period, setPeriod] = useState<AnalyticsPeriod>('30d');
   const [discipline, setDiscipline] = useState<AnalyticsDisciplineFilter>('all');
   const [donutMode, setDonutMode] = useState<'sessions' | 'duration'>('sessions');
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(focusedSessionId);
+
+  useEffect(() => {
+    if (focusedSessionId) {
+      setSelectedSessionId(focusedSessionId);
+      const timer = window.setTimeout(() => {
+        const el = document.getElementById('session-deep-analyzer');
+        el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+      return () => window.clearTimeout(timer);
+    }
+  }, [focusedSessionId, focusRequestTick]);
 
   // Street controls
   const [selectedExerciseId, setSelectedExerciseId] = useState<string>('');
@@ -1216,6 +1233,16 @@ export function AnalyticsDashboard({
           )}
         </section>
       )}
+
+      {/* ============================================================ */}
+      {/* SINGLE-SESSION DEEP ANALYSIS                                 */}
+      {/* ============================================================ */}
+      <SessionAnalyzer
+        history={history}
+        exerciseMap={exerciseMap}
+        selectedSessionId={selectedSessionId}
+        onSelectSession={setSelectedSessionId}
+      />
     </div>
   );
 }

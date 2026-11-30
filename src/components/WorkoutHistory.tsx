@@ -54,6 +54,14 @@ export function WorkoutHistory({
   const [subTab, setSubTab] = useState<HistorySubTab>('analytics');
   const [disciplineFilter, setDisciplineFilter] = useState<Discipline | 'all'>('all');
   const [expandedId, setExpandedId] = useState<string | null>(history[0]?.id ?? null);
+  const [focusedSessionId, setFocusedSessionId] = useState<string | null>(null);
+  const [focusRequestTick, setFocusRequestTick] = useState(0);
+
+  const handleAnalyzeSession = (sessionId: string) => {
+    setFocusedSessionId(sessionId);
+    setFocusRequestTick((t) => t + 1);
+    setSubTab('analytics');
+  };
 
   const filtered = useMemo(() => {
     if (disciplineFilter === 'all') return history;
@@ -131,6 +139,8 @@ export function WorkoutHistory({
           exerciseMap={exerciseMap}
           plannedWorkouts={plannedWorkouts}
           programs={programs}
+          focusedSessionId={focusedSessionId}
+          focusRequestTick={focusRequestTick}
         />
       ) : (
         <>
@@ -287,14 +297,26 @@ export function WorkoutHistory({
                     )}
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => onDeleteLog(log.id)}
-                    title="Supprimer cette entrée"
-                    className="rounded-xl p-2 text-slate-400 transition hover:bg-rose-500/10 hover:text-rose-500"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleAnalyzeSession(log.id)}
+                      title="Analyser cette séance en détail"
+                      className="inline-flex items-center gap-1 rounded-xl border border-violet-500/30 bg-violet-500/10 px-2.5 py-1.5 text-xs font-bold text-violet-600 transition hover:bg-violet-500/20 dark:text-violet-300"
+                    >
+                      <BarChart3 className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Analyser</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onDeleteLog(log.id)}
+                      title="Supprimer cette entrée"
+                      className="rounded-xl p-2 text-slate-400 transition hover:bg-rose-500/10 hover:text-rose-500"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
 
                 {isOpen && (
