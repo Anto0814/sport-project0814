@@ -2,6 +2,15 @@ let audioCtx: AudioContext | null = null;
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
+  // On iOS Safari 17+, keep audio session ambient so beeps mix over Spotify / Apple Music without pausing music
+  try {
+    const nav = navigator as Navigator & { audioSession?: { type: string } };
+    if (nav.audioSession && nav.audioSession.type !== 'ambient') {
+      nav.audioSession.type = 'ambient';
+    }
+  } catch {
+    // Ignore on unsupported browsers
+  }
   const Ctx =
     window.AudioContext ||
     (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;

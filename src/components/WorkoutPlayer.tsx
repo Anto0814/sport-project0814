@@ -11,6 +11,7 @@ import {
   Plus,
   RotateCcw,
   SkipForward,
+  Smartphone,
   Trophy,
   X,
 } from 'lucide-react';
@@ -34,6 +35,7 @@ import {
   formatExerciseTitle,
   generateId,
 } from '../utils/format';
+import { OledLockscreenOverlay } from './OledLockscreenOverlay';
 
 interface WorkoutPlayerProps {
   workout: WorkoutTemplate;
@@ -103,26 +105,46 @@ export function WorkoutPlayer({
 
   const [showOverview, setShowOverview] = useState(false);
   const [confirmExit, setConfirmExit] = useState(false);
+  const [oledMode, setOledMode] = useState(false);
+  const [wakeLockActive, setWakeLockActive] = useState(false);
   const [finishedLog, setFinishedLog] = useState<WorkoutSessionLog | null>(null);
 
   useEffect(() => {
     let sentinel: WakeLockSentinel | null = null;
-    acquireWakeLock().then((s) => {
-      sentinel = s;
-    });
+    let cancelled = false;
+
+    const requestLock = () => {
+      if (phase === 'summary') return;
+      acquireWakeLock().then((s) => {
+        if (cancelled) {
+          s?.release().catch(() => {});
+          return;
+        }
+        sentinel = s;
+        setWakeLockActive(Boolean(s));
+        if (s) {
+          s.addEventListener('release', () => {
+            if (!cancelled) setWakeLockActive(false);
+          });
+        }
+      });
+    };
+
+    requestLock();
+
     const onVis = () => {
       if (document.visibilityState === 'visible' && phase !== 'summary') {
-        acquireWakeLock().then((s) => {
-          sentinel = s;
-        });
+        requestLock();
       }
     };
     document.addEventListener('visibilitychange', onVis);
     return () => {
+      cancelled = true;
       document.removeEventListener('visibilitychange', onVis);
       sentinel?.release().catch(() => {});
+      setWakeLockActive(false);
     };
-  }, [phase]);
+  }, [phase, oledMode]);
 
   useEffect(() => {
     if (phase === 'summary') return;
@@ -264,6 +286,7 @@ export function WorkoutPlayer({
       totalSetsCompleted: totalCompleted,
       exercises: updatedLogs,
     };
+    setOledMode(false);
     setFinishedLog(sessionLog);
     setPhase('summary');
     onFinishSession(sessionLog);
@@ -454,14 +477,30 @@ export function WorkoutPlayer({
             {formatClock(elapsedSec)}
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowOverview(true)}
-            className="btn-secondary px-3 py-2 text-xs"
-          >
-            <ListChecks className="h-4 w-4 text-cyan-500" />
-            {completedSetsCount}/{totalSetsCount}
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                primeAudio();
+                setOledMode(true);
+              }}
+              title="Mode écran séance OLED (écran toujours allumé, fond noir)"
+              className="btn-secondary px-3 py-2 text-xs"
+            >
+              <Smartphone className="h-4 w-4 text-emerald-500" />
+              <span className="hidden sm:inline">Mode OLED</span>
+              <span className="sm:hidden">OLED</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowOverview(true)}
+              className="btn-secondary px-3 py-2 text-xs"
+            >
+              <ListChecks className="h-4 w-4 text-cyan-500" />
+              {completedSetsCount}/{totalSetsCount}
+            </button>
+          </div>
         </div>
 
         {/* Session Progress */}
@@ -903,6 +942,40 @@ export function WorkoutPlayer({
             </div>
           </div>
         </div>
+      )}
+      {/* OLED Lockscreen-style minimal workout overlay */}
+      {oledMode && phase !== 'summary' && currentItem && currentSet && (
+        <OledLockscreenOverlay
+          workoutName={workout.name}
+          phase={phase}
+          restKind={restKind}
+          elapsedSec={elapsedSec}
+          completedSetsCount={completedSetsCount}
+          totalSetsCount={totalSetsCount}
+          wakeLockActive={wakeLockActive}
+          exerciseTitle={formatExerciseTitle(
+            currentExercise?.name ?? 'Exercice',
+            currentItem.variant
+          )}
+          setIndex={setIndex}
+          setsCount={currentItem.sets.length}
+          targetValue={currentSet.target}
+          weightKg={currentSet.weightKg}
+          unit={unit}
+          actualValue={actualValue}
+          onChangeActualValue={setActualValue}
+          onValidateSet={handleValidateSet}
+          holdRunning={holdRunning}
+          holdRemainingSec={holdRemainingSec}
+          onToggleHold={toggleHoldTimer}
+          onResetHold={resetHoldTimer}
+          restRemainingSec={restRemainingSec}
+          restTotalSec={restTotalSec}
+          nextPreview={nextExercisePreview}
+          onAdjustRest={adjustRest}
+          onSkipRest={skipRest}
+          onCloseOled={() => setOledMode(false)}
+        />
       )}
     </div>
   );
